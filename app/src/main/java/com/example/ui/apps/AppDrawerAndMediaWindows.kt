@@ -1,7 +1,11 @@
 package com.example.ui.apps
 
 import android.media.MediaPlayer
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
@@ -51,19 +56,26 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.example.model.InstalledAppInfo
 import com.example.ui.components.DrawableAppIcon
+import com.example.ui.components.Win11PivotTab
 import com.example.ui.theme.CoolGray
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.IceWhite
+import com.example.ui.theme.ObsidianDeep
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.WinControlFill
 import java.io.File
 
 @Composable
 fun AppDrawerWindow(
     apps: List<InstalledAppInfo>,
     isLoading: Boolean,
+    insideOnlyMode: Boolean,
     pinnedPackages: Set<String>,
     onRefresh: () -> Unit,
     onLaunchApp: (String) -> Unit,
@@ -90,8 +102,30 @@ fun AppDrawerWindow(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(ObsidianSurface)
             .padding(10.dp)
     ) {
+        if (insideOnlyMode) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(WinControlFill)
+                    .border(1.dp, EmeraldSuccess.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Icon(Icons.Rounded.Lock, contentDescription = null, tint = EmeraldSuccess, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Inside-Only Mode: Supported apps open inside DeskDroid windows. Leaving DeskDroid OS is blocked until Shut Down.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = IceWhite
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -101,7 +135,7 @@ fun AppDrawerWindow(
                 value = search,
                 onValueChange = { search = it },
                 singleLine = true,
-                placeholder = { Text("Search ${apps.size} installed apps...") },
+                placeholder = { Text("Search ${apps.size} programs...") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 modifier = Modifier.weight(1f).testTag("app_drawer_search")
             )
@@ -110,14 +144,14 @@ fun AppDrawerWindow(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("All (${apps.size})", "Downloaded", "System").forEachIndexed { idx, label ->
-                FilterChip(
+                Win11PivotTab(
                     selected = filterMode == idx,
-                    onClick = { filterMode = idx },
-                    label = { Text(label, style = MaterialTheme.typography.bodySmall) }
+                    label = label,
+                    onClick = { filterMode = idx }
                 )
             }
         }
@@ -132,8 +166,8 @@ fun AppDrawerWindow(
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 98.dp),
                 contentPadding = PaddingValues(4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(filtered, key = { it.packageName }) { app ->
@@ -141,8 +175,9 @@ fun AppDrawerWindow(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.05f))
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(WinControlFill)
+                            .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
                             .clickable { onLaunchApp(app.packageName) }
                             .padding(8.dp)
                     ) {
@@ -153,7 +188,7 @@ fun AppDrawerWindow(
                             Icon(
                                 imageVector = Icons.Rounded.PushPin,
                                 contentDescription = "Pin",
-                                tint = if (isPinned) CyanAccent else CoolGray.copy(alpha = 0.3f),
+                                tint = if (isPinned) CyanAccent else CoolGray.copy(alpha = 0.35f),
                                 modifier = Modifier
                                     .size(14.dp)
                                     .clickable { onTogglePin(app.packageName) }
@@ -161,7 +196,7 @@ fun AppDrawerWindow(
                             Icon(
                                 imageVector = Icons.Rounded.Info,
                                 contentDescription = "App Info",
-                                tint = CoolGray.copy(alpha = 0.45f),
+                                tint = CoolGray.copy(alpha = 0.5f),
                                 modifier = Modifier
                                     .size(14.dp)
                                     .clickable { onOpenAppInfo(app.packageName) }
@@ -171,7 +206,7 @@ fun AppDrawerWindow(
                         DrawableAppIcon(
                             drawable = app.icon,
                             contentDescription = app.label,
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier.size(36.dp)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -197,12 +232,13 @@ fun MediaViewerWindow(
     val ext = file?.extension?.lowercase().orEmpty()
     val isImage = ext in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
     val isAudio = ext in setOf("mp3", "wav", "ogg", "m4a", "flac", "aac")
+    val isVideo = ext in setOf("mp4", "mkv", "avi", "mov", "webm", "3gp")
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF070B12))
+            .background(ObsidianDeep)
             .padding(12.dp)
     ) {
         if (file == null || !file.exists()) {
@@ -212,6 +248,22 @@ fun MediaViewerWindow(
                 model = file,
                 contentDescription = file.name,
                 contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (isVideo) {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        val mc = MediaController(ctx)
+                        mc.setAnchorView(this)
+                        setMediaController(mc)
+                        setVideoURI(Uri.fromFile(file))
+                        setOnPreparedListener { mp ->
+                            mp.isLooping = false
+                            start()
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
         } else if (isAudio) {

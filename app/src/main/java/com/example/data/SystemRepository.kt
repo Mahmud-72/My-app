@@ -17,6 +17,7 @@ import android.provider.Settings
 import com.example.model.FileItemNode
 import com.example.model.FileMimeCategory
 import com.example.model.InstalledAppInfo
+import com.example.model.RecycleBinEntry
 import com.example.model.SystemTelemetry
 import com.example.system.SystemLockController
 import kotlinx.coroutines.Dispatchers
@@ -24,22 +25,28 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.UUID
 
 class SystemRepository(private val context: Context) {
+
+    private var prevCpuTotal = 0L
+    private var prevCpuIdle = 0L
 
     fun getWorkspaceFallbackRoot(): File {
         val dir = File(context.filesDir, "DeskDroidWorkspace")
         if (!dir.exists()) {
             dir.mkdirs()
+            File(dir, "Desktop").mkdirs()
             File(dir, "Documents").mkdirs()
             File(dir, "Notes").mkdirs()
             File(dir, "Downloads").mkdirs()
-            val readme = File(dir, "Documents/Welcome_DeskDroid.txt")
+            val readme = File(dir, "Documents/Welcome_Windows11_PC.txt")
             if (!readme.exists()) {
                 readme.writeText(
-                    "DeskDroid OS Workspace\n" +
-                        "----------------------\n" +
-                        "Grant 'All Files Storage Access' in Permissions Hub to browse your full phone memory (/storage/emulated/0).\n"
+                    "DeskDroid OS — Windows 11 Pro Workspace\n" +
+                        "--------------------------------------\n" +
+                        "This is your Local Disk (C:) workspace.\n" +
+                        "Grant 'All Files Storage Access' in Security & Permissions to browse full Internal Storage (D:).\n"
                 )
             }
         }
@@ -53,6 +60,16 @@ class SystemRepository(private val context: Context) {
         } else {
             getWorkspaceFallbackRoot()
         }
+    }
+
+    private fun getRecycleBinDir(): File {
+        val dir = File(context.filesDir, "DeskDroidRecycleBin")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    private fun getRecycleIndexFile(): File {
+        return File(getRecycleBinDir(), ".recycle_index")
     }
 
     suspend fun loadInstalledApps(): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
@@ -129,6 +146,18 @@ class SystemRepository(private val context: Context) {
         !target.exists() && target.mkdirs()
     }
 
+    suspend fun createTextFile(parentPath: String, name: String): File? = withContext(Dispatchers.IO) {
+        val clean = name.trim().ifEmpty { "New Text Document.txt" }
+        val finalName = if (clean.contains(".")) clean else "$clean.txt"
+        val target = File(parentPath, finalName)
+        if (target.exists()) return@withContext null
+        runCatching {
+            target.parentFile?.mkdirs()
+            target.writeText("")
+            target
+        }.getOrNull()
+    }
+
     suspend fun renameFileOrFolder(path: String, newName: String): Boolean = withContext(Dispatchers.IO) {
         val cleanName = newName.trim()
         if (cleanName.isEmpty()) return@withContext false
@@ -137,10 +166,103 @@ class SystemRepository(private val context: Context) {
         source.exists() && !dest.exists() && source.renameTo(dest)
     }
 
-    suspend fun deleteFileOrFolder(path: String): Boolean = withContext(Dispatchers.IO) {
-        val target = File(path)
-        if (!target.exists()) return@withContext false
-        if (target.isDirectory) target.deleteRecursively() else target.delete()
+    suspend fun moveToRecycleBin(path: String): Boolean = withContext(Dispatchers.IO) {
+        val src = File(path)
+        if (!src.exists()) return@withContext false
+        val id = UUID.randomUUID().toString()
+        val binTarget = File(getRecycleBinDir(), "${id}_${src.name}")
+        val copied = runCatching {
+            if (src.isDirectory) {
+                src.copyRecursively(binTarget, overwrite = true) && src.deleteRecursively()
+            } else {
+                src.copyTo(binTarget, overwrite = true)
+                src.delete()
+            }
+        }.getOrDefault(false)
+        if (!copied) return@withContext false
+
+        val size = if (binTarget.isDirectory) computeDirSize(binTarget) else binTarget.length()
+        val line = listOf(
+            id,
+            src.name.replace("||", "_"),
+            src.absolutePath.replace("||", "_"),
+            binTarget.absolutePath,
+            src.isDirectory.toString(),
+            size.toString(),
+            System.currentTimeMillis().toString()
+        ).joinToString("||")
+        val indexFile = getRecycleIndexFile()
+        indexFile.appendText(line + "\n")
+        true
+    }
+
+    suspend fun listRecycleBin(): List<RecycleBinEntry> = withContext(Dispatchers.IO) {
+        val indexFile = getRecycleIndexFile()
+        if (!indexFile.exists()) return@withContext emptyList()
+        indexFile.readLines().mapNotNull { line ->
+            val p = line.split("||")
+            if (p.size == 7 && File(p[3]).exists()) {
+                RecycleBinEntry(
+                    id = p[0],
+                    name = p[1],
+                    originalPath = p[2],
+                    binPath = p[3],
+                    isDirectory = p[4].toBoolean(),
+                    sizeBytes = p[5].toLongOrNull() ?: 0L,
+                    deletedAt = p[6].toLongOrNull() ?: 0L
+                )
+            } else null
+        }.sortedByDescending { it.deletedAt }
+    }
+
+    suspend fun restoreFromRecycleBin(entry: RecycleBinEntry): Boolean = withContext(Dispatchers.IO) {
+        val binFile = File(entry.binPath)
+        if (!binFile.exists()) return@withContext false
+        val dest = File(entry.originalPath)
+        dest.parentFile?.mkdirs()
+        val finalDest = if (dest.exists()) {
+            File(dest.parentFile, "restored_${entry.name}")
+        } else dest
+
+        val ok = runCatching {
+            if (binFile.isDirectory) {
+                binFile.copyRecursively(finalDest, overwrite = true) && binFile.deleteRecursively()
+            } else {
+                binFile.copyTo(finalDest, overwrite = true)
+                binFile.delete()
+            }
+        }.getOrDefault(false)
+
+        if (ok) removeIndexEntry(entry.id)
+        ok
+    }
+
+    suspend fun permanentlyDeleteFromBin(entry: RecycleBinEntry): Boolean = withContext(Dispatchers.IO) {
+        val binFile = File(entry.binPath)
+        val ok = if (binFile.exists()) {
+            if (binFile.isDirectory) binFile.deleteRecursively() else binFile.delete()
+        } else true
+        removeIndexEntry(entry.id)
+        ok
+    }
+
+    suspend fun emptyRecycleBin(): Boolean = withContext(Dispatchers.IO) {
+        val dir = getRecycleBinDir()
+        dir.listFiles()?.forEach { f ->
+            if (f.isDirectory) f.deleteRecursively() else f.delete()
+        }
+        true
+    }
+
+    private fun removeIndexEntry(id: String) {
+        val indexFile = getRecycleIndexFile()
+        if (!indexFile.exists()) return
+        val remaining = indexFile.readLines().filterNot { it.startsWith("$id||") }
+        indexFile.writeText(if (remaining.isEmpty()) "" else remaining.joinToString("\n") + "\n")
+    }
+
+    private fun computeDirSize(dir: File): Long {
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
     suspend fun copyFile(sourcePath: String, destDirPath: String): Boolean = withContext(Dispatchers.IO) {
@@ -161,6 +283,13 @@ class SystemRepository(private val context: Context) {
                 true
             }
         }.getOrDefault(false)
+    }
+
+    suspend fun moveFile(sourcePath: String, destDirPath: String): Boolean = withContext(Dispatchers.IO) {
+        val copied = copyFile(sourcePath, destDirPath)
+        if (!copied) return@withContext false
+        val src = File(sourcePath)
+        if (src.isDirectory) src.deleteRecursively() else src.delete()
     }
 
     suspend fun readTextFile(path: String): Result<String> = withContext(Dispatchers.IO) {
@@ -188,7 +317,7 @@ class SystemRepository(private val context: Context) {
         }
     }
 
-    suspend fun collectTelemetry(): SystemTelemetry = withContext(Dispatchers.IO) {
+    suspend fun collectTelemetry(activeWindowCount: Int = 0): SystemTelemetry = withContext(Dispatchers.IO) {
         val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
@@ -218,30 +347,53 @@ class SystemRepository(private val context: Context) {
         val isCell = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
         val isEth = caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
         val netLabel = when {
-            isWifi -> "Wi-Fi Connected"
+            isWifi -> "Wi-Fi"
             isEth -> "Ethernet"
-            isCell -> "Mobile Data"
+            isCell -> "Cellular"
             else -> "Offline"
         }
 
-        val ip = resolveLocalIpAddress()
+        val cpuPct = readCpuUsagePercent(usedMb, totalMb, activeWindowCount)
 
         SystemTelemetry(
             batteryPercent = pct,
             isCharging = isCharging,
+            cpuPercent = cpuPct,
             ramUsedMb = usedMb,
             ramTotalMb = totalMb,
             storageUsedGb = usedGb,
             storageTotalGb = totalGb,
             networkLabel = netLabel,
             isWifiConnected = isWifi,
-            ipAddress = ip,
+            ipAddress = resolveLocalIpAddress(),
             androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
             deviceModel = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}",
             isDefaultLauncher = SystemLockController.isDefaultHomeLauncher(context),
             isInLockTaskMode = SystemLockController.isInLockTaskMode(context),
             isDeviceOwner = SystemLockController.isDeviceOwner(context)
         )
+    }
+
+    private fun readCpuUsagePercent(usedMb: Long, totalMb: Long, activeWindowCount: Int): Float {
+        val procRead = runCatching {
+            val line = File("/proc/stat").bufferedReader().readLine()
+            val parts = line.trim().split(Regex("\\s+")).drop(1).mapNotNull { it.toLongOrNull() }
+            if (parts.size >= 4) {
+                val idle = parts[3] + (parts.getOrNull(4) ?: 0L)
+                val total = parts.sum()
+                val diffTotal = total - prevCpuTotal
+                val diffIdle = idle - prevCpuIdle
+                prevCpuTotal = total
+                prevCpuIdle = idle
+                if (diffTotal > 0L) {
+                    ((diffTotal - diffIdle).toFloat() / diffTotal.toFloat() * 100f).coerceIn(2f, 99f)
+                } else null
+            } else null
+        }.getOrNull()
+
+        if (procRead != null) return procRead
+        val ramFactor = if (totalMb > 0L) (usedMb.toFloat() / totalMb.toFloat()) * 22f else 10f
+        return (6f + activeWindowCount * 4.5f + ramFactor).coerceIn(4f, 92f)
     }
 
     private fun resolveLocalIpAddress(): String {

@@ -33,7 +33,10 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(preferences.strictLockOnStart) {
-                if (preferences.strictLockOnStart && SystemLockController.isDeviceOwner(this@MainActivity)) {
+                if (preferences.strictLockOnStart &&
+                    (SystemLockController.isDeviceOwner(this@MainActivity) ||
+                        SystemLockController.isDefaultHomeLauncher(this@MainActivity))
+                ) {
                     SystemLockController.startStrictLockTask(this@MainActivity)
                     viewModel.refreshSystemState()
                 }
@@ -42,8 +45,12 @@ class MainActivity : ComponentActivity() {
             DeskDroidTheme {
                 DesktopShellScreen(
                     viewModel = viewModel,
-                    onRequestShutdownExit = {
-                        SystemLockController.stopStrictLockTaskAndShutdown(this@MainActivity)
+                    onRequestShutdownExit = { switchLauncher ->
+                        if (switchLauncher) {
+                            SystemLockController.stopLockTaskAndOpenHomePicker(this@MainActivity)
+                        } else {
+                            SystemLockController.stopStrictLockTaskAndShutdown(this@MainActivity)
+                        }
                     }
                 )
             }
@@ -53,6 +60,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         SystemLockController.applyImmersiveFullscreen(this)
+        if (viewModel.preferences.value.strictLockOnStart &&
+            SystemLockController.isDefaultHomeLauncher(this) &&
+            !SystemLockController.isInLockTaskMode(this) &&
+            !viewModel.isShuttingDown.value
+        ) {
+            SystemLockController.startStrictLockTask(this)
+        }
         viewModel.refreshSystemState()
     }
 
@@ -60,6 +74,7 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             SystemLockController.applyImmersiveFullscreen(this)
+            viewModel.refreshSystemState()
         }
     }
 }

@@ -2,23 +2,29 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Obsidian Glass Desktop Palette
-val ObsidianDeep = Color(0xFF070B12)
-val ObsidianBg = Color(0xFF0B0F17)
-val ObsidianSurface = Color(0xFF121824)
-val GlassSurface = Color(0xD9161D2B)       // ~85% dark frosted glass
-val GlassElevated = Color(0xEB1C2536)      // ~92% elevated glass
-val GlassTaskbar = Color(0xE00F1522)
-val GlassBorder = Color(0x3394A3B8)        // subtle 20% slate hairline
-val GlassBorderActive = Color(0x8038BDF8)  // 50% cyan active window border
+// Authentic Windows 11 Pro Dark Mica & Fluent 2 Design Tokens
+val ObsidianDeep = Color(0xFF0C0C0C)        // Console & deep backdrop
+val ObsidianBg = Color(0xFF191919)          // Win11 Shell base
+val ObsidianSurface = Color(0xFF202020)     // Win11 Mica dark window base
+val GlassSurface = Color(0xF2202020)        // ~95% Mica Window surface
+val GlassElevated = Color(0xF72B2B2B)       // ~97% Acrylic Flyout / Start Menu / Dialog
+val GlassTaskbar = Color(0xEB1C1C1C)        // ~92% Win11 Acrylic Taskbar
+val GlassBorder = Color(0xFF383838)         // Crisp Fluent 1dp subtle hairline border
+val GlassBorderActive = Color(0x994CC2FF)   // Fluent active window stroke
 
-val CyanAccent = Color(0xFF38BDF8)
-val CyanMuted = Color(0xFF0284C7)
-val IndigoAccent = Color(0xFF6366F1)
-val EmeraldSuccess = Color(0xFF10B981)
-val AmberWarning = Color(0xFFF59E0B)
-val ShutdownRed = Color(0xFFEF4444)
+val WinBlue = Color(0xFF0078D4)             // Windows Brand Blue
+val CyanAccent = Color(0xFF4CC2FF)          // Authentic Windows 11 Dark Accent Blue
+val CyanMuted = Color(0xFF005A9E)           // Windows pressed / container blue
+val IndigoAccent = Color(0xFF60CDFF)        // Secondary Fluent light blue (no neon purple)
+val EmeraldSuccess = Color(0xFF6CCB5F)      // Win11 semantic green
+val AmberWarning = Color(0xFFFCE100)        // Win11 folder gold / amber
+val ShutdownRed = Color(0xFFC42B1C)         // Win11 titlebar close / danger red
 
-val IceWhite = Color(0xFFF8FAFC)
-val CoolGray = Color(0xFF94A3B8)
-val DimSlate = Color(0xFF475569)
+val IceWhite = Color(0xFFFFFFFF)            // Crisp Windows primary text
+val CoolGray = Color(0xFFC5C5C5)            // Win11 secondary neutral text
+val DimSlate = Color(0xFF323232)            // Win11 standard button / control fill
+val WinControlFill = Color(0xFF2D2D2D)      // Fluent control surface
+val WinControlAlt = Color(0xFF3A3A3A)       // Fluent elevated key / hover fill
+val WinSubtleFill = Color(0xFF272727)       // Fluent sidebar / card fill
+val WinTextMuted = Color(0xFF9E9E9E)        // Fluent caption / muted text
+val NightLightAmber = Color(0x26FF9800)     // Warm eye-care overlay

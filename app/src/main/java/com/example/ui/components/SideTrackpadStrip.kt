@@ -101,12 +101,12 @@ fun SideTrackpadStrip(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
-            .padding(vertical = 10.dp, horizontal = 4.dp)
-            .width(54.dp)
+            .padding(vertical = 8.dp, horizontal = 4.dp)
+            .width(52.dp)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(16.dp))
-            .background(GlassTaskbar.copy(alpha = 0.88f))
-            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(6.dp))
+            .background(GlassTaskbar)
+            .border(1.dp, GlassBorder, RoundedCornerShape(6.dp))
             .onGloballyPositioned { coords ->
                 mouseController.updateTrackpadBounds(coords.boundsInRoot())
             }
@@ -122,8 +122,8 @@ fun SideTrackpadStrip(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(4.dp))
                     .background(Color.White.copy(alpha = 0.06f))
                     .clickable(onClick = onToggleExpanded)
                     .testTag("trackpad_collapse_button")
@@ -140,8 +140,8 @@ fun SideTrackpadStrip(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(4.dp))
                     .background(
                         if (mouseController.isDragActive) CyanAccent.copy(alpha = 0.25f)
                         else Color.White.copy(alpha = 0.06f)
@@ -149,7 +149,7 @@ fun SideTrackpadStrip(
                     .border(
                         width = 1.dp,
                         color = if (mouseController.isDragActive) CyanAccent else Color.Transparent,
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(4.dp)
                     )
                     .clickable { mouseController.toggleDragLock(rootView) }
                     .testTag("trackpad_drag_lock_button")
@@ -170,9 +170,9 @@ fun SideTrackpadStrip(
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(vertical = 6.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0x66070B12))
-                .border(1.dp, CyanAccent.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xFF141414))
+                .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
                 .pointerInput(sensitivity, rootView) {
                     detectTapGestures(
                         onTap = {

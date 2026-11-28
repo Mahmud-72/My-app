@@ -6,11 +6,13 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,17 +26,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.LaptopWindows
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -42,9 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,13 +60,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.model.DesktopIconSize
 import com.example.model.DesktopPreferencesState
 import com.example.model.OrientationPreference
 import com.example.model.PermissionActionType
 import com.example.model.PermissionStatusItem
 import com.example.model.SystemTelemetry
-import com.example.model.TrackpadSide
 import com.example.system.SystemLockController
+import com.example.ui.components.Win11FluentButton
+import com.example.ui.components.Win11PivotTab
+import com.example.ui.components.Win11ToggleRow
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoolGray
 import com.example.ui.theme.CyanAccent
@@ -71,7 +77,10 @@ import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.IceWhite
 import com.example.ui.theme.ObsidianDeep
-import com.example.ui.theme.ShutdownRed
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.WinBlue
+import com.example.ui.theme.WinControlFill
+import com.example.ui.theme.WinSubtleFill
 import java.util.Locale
 
 @Composable
@@ -88,9 +97,10 @@ fun SystemMonitorWindow(
     } else 0f
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxSize()
+            .background(ObsidianSurface)
             .verticalScroll(rememberScrollState())
             .padding(14.dp)
     ) {
@@ -103,14 +113,14 @@ fun SystemMonitorWindow(
                 Text(telemetry.deviceModel, style = MaterialTheme.typography.titleMedium, color = IceWhite)
                 Text(telemetry.androidVersion, style = MaterialTheme.typography.labelSmall, color = CyanAccent)
             }
-            OutlinedButton(onClick = onOpenPermissions) {
-                Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Permissions")
-            }
+            Win11FluentButton(
+                text = "Permissions",
+                isPrimary = false,
+                icon = Icons.Rounded.Security,
+                onClick = onOpenPermissions
+            )
         }
 
-        // RAM Card
         TelemetryCard(
             title = "Memory (RAM)",
             value = "${telemetry.ramUsedMb} MB / ${telemetry.ramTotalMb} MB",
@@ -119,7 +129,6 @@ fun SystemMonitorWindow(
             icon = Icons.Rounded.Memory
         )
 
-        // Storage Card
         TelemetryCard(
             title = "Internal Storage",
             value = String.format(Locale.US, "%.1f GB / %.1f GB", telemetry.storageUsedGb, telemetry.storageTotalGb),
@@ -128,17 +137,18 @@ fun SystemMonitorWindow(
             icon = Icons.Rounded.Storage
         )
 
-        // Grid Specs
         Column(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.04f))
-                .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(6.dp))
+                .background(WinControlFill)
+                .border(1.dp, GlassBorder, RoundedCornerShape(6.dp))
                 .padding(12.dp)
         ) {
+            SpecRow("OS Edition", "DeskDroid OS • Windows 11 Pro")
             SpecRow("Battery", "${telemetry.batteryPercent}% (${if (telemetry.isCharging) "Charging" else "On Battery"})")
+            SpecRow("CPU Utilization", "${telemetry.cpuPercent.toInt()}%")
             SpecRow("Network", "${telemetry.networkLabel} (${telemetry.ipAddress})")
             SpecRow("Installed Apps", "$installedAppCount packages indexed")
             SpecRow("Default Launcher", if (telemetry.isDefaultLauncher) "Yes (Active)" else "No")
@@ -159,9 +169,9 @@ private fun TelemetryCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(6.dp))
+            .background(WinControlFill)
+            .border(1.dp, GlassBorder, RoundedCornerShape(6.dp))
             .padding(12.dp)
     ) {
         Row(
@@ -180,8 +190,8 @@ private fun TelemetryCard(
         LinearProgressIndicator(
             progress = { progress },
             color = accent,
-            trackColor = Color.White.copy(alpha = 0.08f),
-            modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape)
+            trackColor = Color(0xFF1A1A1A),
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
         )
     }
 }
@@ -210,6 +220,7 @@ fun PermissionsHubWindow(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(ObsidianSurface)
             .padding(12.dp)
     ) {
         Row(
@@ -220,23 +231,23 @@ fun PermissionsHubWindow(
             Column(modifier = Modifier.weight(1f)) {
                 Text("System Permissions & Lock Control", style = MaterialTheme.typography.titleMedium, color = IceWhite)
                 Text(
-                    "Grant full phone permissions and lock mode here.",
+                    "Manage phone hardware permissions and Windows lock mode.",
                     style = MaterialTheme.typography.bodySmall,
                     color = CoolGray
                 )
             }
-            Button(
+            Win11FluentButton(
+                text = "Allow Runtime",
+                isPrimary = true,
                 onClick = onGrantAllRuntime,
-                modifier = Modifier.testTag("perms_grant_all_button")
-            ) {
-                Text("Grant Runtime")
-            }
+                testTag = "perms_grant_all_button"
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
         LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth().weight(1f)
         ) {
             items(permissions, key = { it.id }) { item ->
@@ -244,12 +255,12 @@ fun PermissionsHubWindow(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.05f))
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(WinControlFill)
                         .border(
                             1.dp,
                             if (item.isCritical && !item.isGranted) AmberWarning.copy(alpha = 0.5f) else GlassBorder,
-                            RoundedCornerShape(12.dp)
+                            RoundedCornerShape(6.dp)
                         )
                         .padding(10.dp)
                 ) {
@@ -257,7 +268,7 @@ fun PermissionsHubWindow(
                         imageVector = if (item.isGranted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                         contentDescription = null,
                         tint = if (item.isGranted) EmeraldSuccess else AmberWarning,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -265,7 +276,13 @@ fun PermissionsHubWindow(
                         Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = CoolGray)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    OutlinedButton(
+                    Win11FluentButton(
+                        text = when {
+                            item.actionType == PermissionActionType.DEVICE_OWNER_GUIDE -> "ADB Guide"
+                            item.isGranted -> "Active"
+                            else -> "Enable"
+                        },
+                        isPrimary = !item.isGranted && item.actionType != PermissionActionType.DEVICE_OWNER_GUIDE,
                         onClick = {
                             if (item.actionType == PermissionActionType.DEVICE_OWNER_GUIDE) {
                                 showAdbDialog = true
@@ -273,24 +290,18 @@ fun PermissionsHubWindow(
                                 onActionPermission(item)
                             }
                         }
-                    ) {
-                        Text(
-                            text = when {
-                                item.actionType == PermissionActionType.DEVICE_OWNER_GUIDE -> "ADB Guide"
-                                item.isGranted -> "Active"
-                                else -> "Enable"
-                            },
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
+                    )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-        OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
-            Text("Refresh Permission Status")
-        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Win11FluentButton(
+            text = "Refresh Permission Status",
+            isPrimary = false,
+            onClick = onRefresh,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 
     if (showAdbDialog) {
@@ -308,8 +319,9 @@ fun PermissionsHubWindow(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .background(ObsidianDeep)
+                            .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
                             .padding(8.dp)
                     ) {
                         Text(
@@ -339,106 +351,284 @@ fun SettingsWindow(
     preferences: DesktopPreferencesState,
     onWallpaperChange: (Int) -> Unit,
     onOrientationChange: (OrientationPreference) -> Unit,
-    onTrackpadSideChange: (TrackpadSide) -> Unit,
+    onNightLightChange: (Boolean) -> Unit,
+    onIconSizeChange: (DesktopIconSize) -> Unit,
+    onPcUserNameChange: (String) -> Unit,
+    onFloatingMouseVisibleChange: (Boolean) -> Unit,
+    onFloatingMouseLockedChange: (Boolean) -> Unit,
+    onFloatingMouseScaleChange: (Float) -> Unit,
+    onFloatingMousePresetPosition: (Float, Float) -> Unit,
     onSensitivityChange: (Float) -> Unit,
     onStrictLockToggle: (Boolean) -> Unit,
+    onInsideOnlyToggle: (Boolean) -> Unit,
+    onMandatoryGateToggle: (Boolean) -> Unit,
     onSaveShutdownPin: (String) -> Unit,
     onOpenPermissions: () -> Unit
 ) {
+    var selectedSection by remember { mutableStateOf(0) } // 0=System, 1=Bluetooth & mouse, 2=Personalization, 3=Privacy & security
     var pinDraft by remember(preferences.shutdownPin) { mutableStateOf(preferences.shutdownPin) }
+    var userNameDraft by remember(preferences.pcUserName) { mutableStateOf(preferences.pcUserName) }
 
-    Column(
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+    Row(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp)
+            .background(ObsidianSurface)
+            .testTag("win11_settings_window")
     ) {
-        Text("Desktop Appearance", style = MaterialTheme.typography.titleMedium, color = IceWhite)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0 to "Aurora Obsidian", 1 to "Cyber Grid", 2 to "Midnight Slate").forEach { (idx, name) ->
-                FilterChip(
-                    selected = preferences.wallpaperVariant == idx,
-                    onClick = { onWallpaperChange(idx) },
-                    label = { Text(name, style = MaterialTheme.typography.bodySmall) }
-                )
-            }
-        }
-
-        Text("Display Orientation (Portrait / Landscape)", style = MaterialTheme.typography.titleMedium, color = IceWhite)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OrientationPreference.entries.forEach { opt ->
-                FilterChip(
-                    selected = preferences.orientationPreference == opt,
-                    onClick = { onOrientationChange(opt) },
-                    label = { Text(opt.label, style = MaterialTheme.typography.bodySmall) }
-                )
-            }
-        }
-
-        Text("Side Edge Virtual Mouse Pad", style = MaterialTheme.typography.titleMedium, color = IceWhite)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TrackpadSide.entries.forEach { side ->
-                FilterChip(
-                    selected = preferences.trackpadSide == side,
-                    onClick = { onTrackpadSideChange(side) },
-                    label = { Text(side.label, style = MaterialTheme.typography.bodySmall) }
-                )
-            }
-        }
-        Text(
-            text = String.format(Locale.US, "Pointer Sensitivity: %.1fx", preferences.trackpadSensitivity),
-            style = MaterialTheme.typography.bodySmall,
-            color = CoolGray
-        )
-        Slider(
-            value = preferences.trackpadSensitivity,
-            onValueChange = onSensitivityChange,
-            valueRange = 0.8f..3.0f
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        // Left Win11 Settings Category Rail
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.White.copy(alpha = 0.05f))
-                .padding(10.dp)
+                .width(156.dp)
+                .fillMaxHeight()
+                .background(WinSubtleFill)
+                .padding(8.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Auto-Lock Screen Pinning on Launch", style = MaterialTheme.typography.titleSmall, color = IceWhite)
-                Text("Automatically engages Lock Task when DeskDroid OS opens", style = MaterialTheme.typography.bodySmall, color = CoolGray)
+            listOf(
+                0 to ("System" to Icons.Rounded.LaptopWindows),
+                1 to ("Bluetooth & mouse" to Icons.Rounded.Mouse),
+                2 to ("Personalization" to Icons.Rounded.Brush),
+                3 to ("Privacy & security" to Icons.Rounded.Security)
+            ).forEach { (idx, pair) ->
+                val (label, icon) = pair
+                val active = selectedSection == idx
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (active) WinControlFill else Color.Transparent)
+                        .clickable { selectedSection = idx }
+                        .padding(horizontal = 8.dp, vertical = 9.dp)
+                ) {
+                    if (active) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(16.dp)
+                                .background(CyanAccent)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Icon(icon, contentDescription = null, tint = if (active) CyanAccent else CoolGray, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(label, style = MaterialTheme.typography.bodySmall, color = IceWhite)
+                }
             }
-            Switch(
-                checked = preferences.strictLockOnStart,
-                onCheckedChange = onStrictLockToggle
-            )
         }
 
-        Text("Shutdown Security PIN (Optional)", style = MaterialTheme.typography.titleMedium, color = IceWhite)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp)
         ) {
-            OutlinedTextField(
-                value = pinDraft,
-                onValueChange = { pinDraft = it },
-                singleLine = true,
-                placeholder = { Text("Leave empty for no PIN") },
-                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-                modifier = Modifier.weight(1f)
-            )
-            Button(
-                onClick = { onSaveShutdownPin(pinDraft) },
-                colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = ObsidianDeep)
-            ) {
-                Text("Save")
-            }
-        }
+            when (selectedSection) {
+                0 -> {
+                    Text("Display & Orientation", style = MaterialTheme.typography.titleMedium, color = IceWhite)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        OrientationPreference.entries.forEach { opt ->
+                            Win11PivotTab(
+                                selected = preferences.orientationPreference == opt,
+                                label = opt.label,
+                                onClick = { onOrientationChange(opt) }
+                            )
+                        }
+                    }
 
-        OutlinedButton(onClick = onOpenPermissions, modifier = Modifier.fillMaxWidth()) {
-            Text("Manage All System Permissions & Default Launcher")
+                    Win11ToggleRow(
+                        title = "Night Light (Eye Care)",
+                        subtitle = "Reduces blue light on your Windows 11 desktop",
+                        checked = preferences.nightLightEnabled,
+                        onCheckedChange = onNightLightChange
+                    )
+
+                    Text("PC Account Name", style = MaterialTheme.typography.titleSmall, color = IceWhite)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = userNameDraft,
+                            onValueChange = { userNameDraft = it },
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Win11FluentButton(
+                            text = "Apply",
+                            isPrimary = true,
+                            onClick = { onPcUserNameChange(userNameDraft) }
+                        )
+                    }
+
+                    Win11FluentButton(
+                        text = "Manage Permissions & Default Launcher",
+                        isPrimary = false,
+                        onClick = onOpenPermissions,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                1 -> {
+                    Text("Original Floating PC Mouse", style = MaterialTheme.typography.titleMedium, color = IceWhite)
+                    Text(
+                        "Hold the mouse for 5 seconds (when unlocked) to drag it anywhere on screen. Tap the tiny lock icon on the mouse to pin it in place.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CoolGray
+                    )
+
+                    Win11ToggleRow(
+                        title = "Show Floating PC Mouse",
+                        subtitle = "Displays the bottom-right interactive PC mouse controller",
+                        checked = preferences.isFloatingMouseVisible,
+                        onCheckedChange = onFloatingMouseVisibleChange
+                    )
+
+                    Win11ToggleRow(
+                        title = "Lock Mouse Screen Position",
+                        subtitle = "Prevents moving the mouse until unlocked via the tiny lock icon",
+                        checked = preferences.isFloatingMouseLocked,
+                        onCheckedChange = onFloatingMouseLockedChange
+                    )
+
+                    Text(
+                        text = String.format(Locale.US, "Mouse Size: %.2fx", preferences.floatingMouseScale),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = IceWhite
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(0.75f to "Small", 1.0f to "Standard", 1.35f to "Large").forEach { (sc, lbl) ->
+                            Win11PivotTab(
+                                selected = kotlin.math.abs(preferences.floatingMouseScale - sc) < 0.08f,
+                                label = lbl,
+                                onClick = { onFloatingMouseScaleChange(sc) }
+                            )
+                        }
+                    }
+                    Slider(
+                        value = preferences.floatingMouseScale,
+                        onValueChange = onFloatingMouseScaleChange,
+                        valueRange = 0.65f..1.65f,
+                        modifier = Modifier.testTag("settings_mouse_size_slider")
+                    )
+
+                    Text(
+                        text = String.format(Locale.US, "Pointer Sensitivity: %.1fx", preferences.trackpadSensitivity),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = IceWhite
+                    )
+                    Slider(
+                        value = preferences.trackpadSensitivity,
+                        onValueChange = onSensitivityChange,
+                        valueRange = 0.8f..3.0f
+                    )
+
+                    Text("Quick Dock Position", style = MaterialTheme.typography.titleSmall, color = IceWhite)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        Win11FluentButton(
+                            text = "Bottom-Right",
+                            isPrimary = false,
+                            onClick = { onFloatingMousePresetPosition(0.96f, 0.92f) }
+                        )
+                        Win11FluentButton(
+                            text = "Bottom-Left",
+                            isPrimary = false,
+                            onClick = { onFloatingMousePresetPosition(0.04f, 0.92f) }
+                        )
+                        Win11FluentButton(
+                            text = "Top-Right",
+                            isPrimary = false,
+                            onClick = { onFloatingMousePresetPosition(0.96f, 0.08f) }
+                        )
+                        Win11FluentButton(
+                            text = "Center",
+                            isPrimary = false,
+                            onClick = { onFloatingMousePresetPosition(0.50f, 0.50f) }
+                        )
+                    }
+                }
+                2 -> {
+                    Text("Windows 11 Wallpaper", style = MaterialTheme.typography.titleMedium, color = IceWhite)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(0 to "Win11 Bloom", 1 to "Aurora Obsidian", 2 to "Cyber Grid").forEach { (idx, name) ->
+                            Win11PivotTab(
+                                selected = preferences.wallpaperVariant == idx,
+                                label = name,
+                                onClick = { onWallpaperChange(idx) }
+                            )
+                        }
+                    }
+
+                    Text("Desktop Icon Size", style = MaterialTheme.typography.titleMedium, color = IceWhite)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        DesktopIconSize.entries.forEach { sz ->
+                            Win11PivotTab(
+                                selected = preferences.iconSize == sz,
+                                label = sz.label,
+                                onClick = { onIconSizeChange(sz) }
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    Text("Windows Security & Kiosk Lock", style = MaterialTheme.typography.titleMedium, color = IceWhite)
+                    Win11ToggleRow(
+                        title = "Inside-Only Lock Mode",
+                        subtitle = "Keeps all web & tools inside DeskDroid windows and blocks external app exits",
+                        checked = preferences.insideOnlyMode,
+                        onCheckedChange = onInsideOnlyToggle
+                    )
+                    Win11ToggleRow(
+                        title = "Mandatory Boot Lock Gate",
+                        subtitle = "Requires Default Home Launcher + Screen Pinning before unlocking desktop",
+                        checked = preferences.requireMandatoryLockGate,
+                        onCheckedChange = onMandatoryGateToggle
+                    )
+                    Win11ToggleRow(
+                        title = "Auto-Lock Screen Pinning on Launch",
+                        subtitle = "Automatically engages Lock Task when DeskDroid OS opens",
+                        checked = preferences.strictLockOnStart,
+                        onCheckedChange = onStrictLockToggle
+                    )
+
+                    Text("Shutdown Security PIN (Optional)", style = MaterialTheme.typography.titleSmall, color = IceWhite)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = pinDraft,
+                            onValueChange = { pinDraft = it },
+                            singleLine = true,
+                            placeholder = { Text("Leave empty for no PIN") },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Win11FluentButton(
+                            text = "Save",
+                            isPrimary = true,
+                            onClick = { onSaveShutdownPin(pinDraft) }
+                        )
+                    }
+                }
+            }
         }
     }
 }

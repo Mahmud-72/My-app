@@ -97,6 +97,25 @@ object SystemLockController {
         }
     }
 
+    fun stopLockTaskAndOpenHomePicker(activity: Activity) {
+        runCatching {
+            if (isInLockTaskMode(activity)) {
+                activity.stopLockTask()
+            }
+        }
+        runCatching {
+            activity.startActivity(
+                Intent(Settings.ACTION_HOME_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+        runCatching {
+            activity.finishAndRemoveTask()
+        }.onFailure {
+            activity.finish()
+        }
+    }
+
     fun isDefaultHomeLauncher(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = context.getSystemService(RoleManager::class.java)
@@ -120,6 +139,14 @@ object SystemLockController {
             }
         }
         return Intent(Settings.ACTION_HOME_SETTINGS)
+    }
+
+    fun openHomeSettingsFallbackIntent(): Intent {
+        return Intent(Settings.ACTION_HOME_SETTINGS)
+    }
+
+    fun openPinningSecuritySettingsIntent(): Intent {
+        return Intent(Settings.ACTION_SECURITY_SETTINGS)
     }
 
     fun hasAllFilesAccess(context: Context): Boolean {

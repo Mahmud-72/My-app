@@ -3,16 +3,45 @@ package com.example.model
 import android.graphics.drawable.Drawable
 
 enum class DesktopAppType(val defaultTitle: String) {
-    FILE_EXPLORER("This PC — File Explorer"),
-    BROWSER("DeskBrowser"),
-    APP_DRAWER("All Programs"),
-    NOTEPAD("Notepad Editor"),
-    SYSTEM_MONITOR("System Monitor"),
-    PERMISSIONS_HUB("Permissions & Kiosk"),
-    MEDIA_VIEWER("Media Viewer"),
+    FILE_EXPLORER("File Explorer"),
+    RECYCLE_BIN("Recycle Bin"),
+    BROWSER("Microsoft Edge"),
+    APP_DRAWER("All apps"),
+    TASK_MANAGER("Task Manager"),
+    PAINT("Paint"),
+    NOTEPAD("Notepad"),
+    SYSTEM_MONITOR("System Info"),
+    PERMISSIONS_HUB("Windows Security"),
+    MEDIA_VIEWER("Media Player"),
+    CAMERA("Camera"),
     CALCULATOR("Calculator"),
-    TERMINAL("Command Console"),
-    SETTINGS("Desktop Settings")
+    TERMINAL("Windows Terminal"),
+    SETTINGS("Settings")
+}
+
+enum class WindowSnapMode {
+    FLOATING,
+    MAXIMIZED,
+    SNAP_LEFT,
+    SNAP_RIGHT
+}
+
+enum class DesktopSessionPhase {
+    BOOTING,
+    OOBE_SETUP,
+    SIGN_IN,
+    DESKTOP
+}
+
+enum class DesktopIconSize(val label: String, val iconDp: Int, val cellDp: Int) {
+    SMALL("Small icons", 34, 72),
+    MEDIUM("Medium icons", 42, 84),
+    LARGE("Large icons", 52, 98)
+}
+
+enum class DesktopSortMode(val label: String) {
+    NAME("Name"),
+    TYPE("Item type")
 }
 
 data class DesktopWindow(
@@ -21,12 +50,28 @@ data class DesktopWindow(
     val title: String = appType.defaultTitle,
     val xDp: Float = 24f,
     val yDp: Float = 24f,
-    val widthDp: Float = 360f,
-    val heightDp: Float = 420f,
+    val widthDp: Float = 520f,
+    val heightDp: Float = 380f,
     val isMinimized: Boolean = false,
-    val isMaximized: Boolean = false,
+    val snapMode: WindowSnapMode = WindowSnapMode.FLOATING,
     val zIndex: Int = 1,
     val payload: String? = null
+) {
+    val isMaximized: Boolean get() = snapMode == WindowSnapMode.MAXIMIZED
+}
+
+data class BrowserTab(
+    val id: String,
+    val title: String,
+    val url: String,
+    val isDesktopMode: Boolean = true
+)
+
+data class WebAppShortcut(
+    val id: String,
+    val name: String,
+    val url: String,
+    val category: String
 )
 
 data class InstalledAppInfo(
@@ -58,6 +103,21 @@ data class FileItemNode(
     val childCount: Int = 0
 )
 
+data class RecycleBinEntry(
+    val id: String,
+    val name: String,
+    val originalPath: String,
+    val binPath: String,
+    val isDirectory: Boolean,
+    val sizeBytes: Long,
+    val deletedAt: Long
+)
+
+data class TelemetrySample(
+    val cpuPercent: Float,
+    val ramPercent: Float
+)
+
 enum class PermissionActionType {
     RUNTIME_PERMISSION,
     ALL_FILES_ACCESS,
@@ -80,6 +140,7 @@ data class PermissionStatusItem(
 data class SystemTelemetry(
     val batteryPercent: Int = 100,
     val isCharging: Boolean = false,
+    val cpuPercent: Float = 18f,
     val ramUsedMb: Long = 0L,
     val ramTotalMb: Long = 0L,
     val storageUsedGb: Float = 0f,
@@ -100,9 +161,9 @@ enum class TrackpadSide(val label: String) {
 }
 
 enum class OrientationPreference(val label: String) {
-    AUTO("Auto (Rotate)"),
     LANDSCAPE("Landscape PC"),
-    PORTRAIT("Portrait Mobile")
+    PORTRAIT("Portrait"),
+    AUTO("Auto Rotate")
 }
 
 data class BrowserBookmark(
@@ -110,21 +171,41 @@ data class BrowserBookmark(
     val url: String
 )
 
+data class RecentActivityItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val appType: DesktopAppType,
+    val payload: String? = null
+)
+
 data class DesktopPreferencesState(
     val pinnedPackages: Set<String> = emptySet(),
     val bookmarks: List<BrowserBookmark> = listOf(
         BrowserBookmark("Google", "https://www.google.com"),
         BrowserBookmark("YouTube", "https://www.youtube.com"),
+        BrowserBookmark("WhatsApp Web", "https://web.whatsapp.com"),
+        BrowserBookmark("Facebook", "https://www.facebook.com"),
         BrowserBookmark("Wikipedia", "https://en.wikipedia.org"),
         BrowserBookmark("GitHub", "https://github.com")
     ),
-    val notepadText: String = "# DeskDroid OS Notes\nWelcome to your Android PC workspace.\nWrite notes or open text files from File Explorer.",
+    val notepadText: String = "# DeskDroid OS Notes\nWelcome to your Windows 11 Pro workspace on Android.\nWrite notes or open any text file from File Explorer.",
     val notepadPath: String = "",
     val trackpadSide: TrackpadSide = TrackpadSide.RIGHT,
-    val trackpadSensitivity: Float = 1.65f,
-    val orientationPreference: OrientationPreference = OrientationPreference.AUTO,
+    val trackpadSensitivity: Float = 1.75f,
+    val floatingMouseScale: Float = 1.0f,
+    val floatingMouseXFraction: Float = 0.96f,
+    val floatingMouseYFraction: Float = 0.92f,
+    val isFloatingMouseLocked: Boolean = false,
+    val isFloatingMouseVisible: Boolean = true,
+    val orientationPreference: OrientationPreference = OrientationPreference.LANDSCAPE,
     val wallpaperVariant: Int = 0,
     val strictLockOnStart: Boolean = true,
+    val insideOnlyMode: Boolean = true,
+    val requireMandatoryLockGate: Boolean = true,
+    val nightLightEnabled: Boolean = false,
+    val iconSize: DesktopIconSize = DesktopIconSize.MEDIUM,
+    val pcUserName: String = "Admin PC",
     val shutdownPin: String = ""
 )
 

@@ -2,7 +2,6 @@ package com.example.ui
 
 import android.Manifest
 import android.app.Activity
-import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -11,11 +10,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,25 +22,35 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SortByAlpha
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.ViewModule
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,49 +58,72 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.DesktopAppType
+import com.example.model.DesktopIconSize
+import com.example.model.DesktopSessionPhase
+import com.example.model.DesktopSortMode
 import com.example.model.PermissionActionType
 import com.example.model.PermissionStatusItem
-import com.example.model.TrackpadSide
 import com.example.system.SystemLockController
 import com.example.ui.apps.AppDrawerWindow
 import com.example.ui.apps.CalculatorWindow
+import com.example.ui.apps.CameraWindow
 import com.example.ui.apps.DeskBrowserWindow
 import com.example.ui.apps.FileExplorerWindow
 import com.example.ui.apps.MediaViewerWindow
 import com.example.ui.apps.NotepadWindow
+import com.example.ui.apps.PaintStudioWindow
 import com.example.ui.apps.PermissionsHubWindow
+import com.example.ui.apps.RecycleBinWindow
 import com.example.ui.apps.SettingsWindow
 import com.example.ui.apps.SystemMonitorWindow
+import com.example.ui.apps.TaskManagerWindow
 import com.example.ui.apps.TerminalWindow
+import com.example.ui.components.BootLockGateOverlay
+import com.example.ui.components.CalendarFlyoutOverlay
 import com.example.ui.components.ControlCenterOverlay
 import com.example.ui.components.DesktopTaskbar
 import com.example.ui.components.DesktopWallpaper
 import com.example.ui.components.DesktopWindowFrame
 import com.example.ui.components.DrawableAppIcon
+import com.example.ui.components.FloatingPcMouse
+import com.example.ui.components.HiddenTrayFlyout
+import com.example.ui.components.InsideGuardNoticeDialog
 import com.example.ui.components.MouseCursorOverlay
+import com.example.ui.components.PcBootSplashScreen
 import com.example.ui.components.ShutdownDialogAndOverlay
-import com.example.ui.components.SideTrackpadStrip
 import com.example.ui.components.StartMenuOverlay
+import com.example.ui.components.TaskViewOverlay
+import com.example.ui.components.WidgetsFlyoutOverlay
+import com.example.ui.components.Win11OobeWizard
+import com.example.ui.components.Win11SignInScreen
 import com.example.ui.components.appColorForType
 import com.example.ui.components.appIconForType
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassElevated
 import com.example.ui.theme.IceWhite
+import com.example.ui.theme.NightLightAmber
 import com.example.ui.theme.ShutdownRed
 import com.example.viewmodel.DeskDroidViewModel
+import java.io.File
+import kotlin.math.roundToInt
 
 private data class DesktopShortcut(
     val id: String,
@@ -104,33 +136,52 @@ private data class DesktopShortcut(
 @Composable
 fun DesktopShellScreen(
     viewModel: DeskDroidViewModel,
-    onRequestShutdownExit: () -> Unit
+    onRequestShutdownExit: (switchLauncher: Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val density = LocalDensity.current
 
+    val sessionPhase by viewModel.sessionPhase.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val windows by viewModel.windows.collectAsStateWithLifecycle()
     val isStartMenuOpen by viewModel.isStartMenuOpen.collectAsStateWithLifecycle()
     val isControlCenterOpen by viewModel.isControlCenterOpen.collectAsStateWithLifecycle()
+    val isCalendarOpen by viewModel.isCalendarFlyoutOpen.collectAsStateWithLifecycle()
+    val isTaskViewOpen by viewModel.isTaskViewOpen.collectAsStateWithLifecycle()
+    val isWidgetsOpen by viewModel.isWidgetsOpen.collectAsStateWithLifecycle()
+    val isHiddenTrayOpen by viewModel.isHiddenTrayOpen.collectAsStateWithLifecycle()
+    val recommendedItems by viewModel.recommendedItems.collectAsStateWithLifecycle()
     val isShutdownDialogOpen by viewModel.isShutdownDialogOpen.collectAsStateWithLifecycle()
     val isShuttingDown by viewModel.isShuttingDown.collectAsStateWithLifecycle()
-    val isTrackpadVisible by viewModel.isTrackpadVisible.collectAsStateWithLifecycle()
+    val desktopSortMode by viewModel.desktopSortMode.collectAsStateWithLifecycle()
+    val insideGuardNotice by viewModel.insideGuardNotice.collectAsStateWithLifecycle()
     val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
     val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
     val currentDir by viewModel.currentDirectory.collectAsStateWithLifecycle()
     val files by viewModel.files.collectAsStateWithLifecycle()
+    val recycleEntries by viewModel.recycleEntries.collectAsStateWithLifecycle()
     val clipboardPath by viewModel.clipboardFilePath.collectAsStateWithLifecycle()
     val fileStatus by viewModel.fileStatusMessage.collectAsStateWithLifecycle()
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    val telemetryHistory by viewModel.telemetryHistory.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
-    val browserUrl by viewModel.browserUrl.collectAsStateWithLifecycle()
-    val isDesktopUa by viewModel.isDesktopUserAgent.collectAsStateWithLifecycle()
+    val browserTabs by viewModel.browserTabs.collectAsStateWithLifecycle()
+    val activeBrowserTabId by viewModel.activeBrowserTabId.collectAsStateWithLifecycle()
     val notepadText by viewModel.notepadContent.collectAsStateWithLifecycle()
     val notepadPath by viewModel.notepadFilePath.collectAsStateWithLifecycle()
     val terminalLines by viewModel.terminalLines.collectAsStateWithLifecycle()
+    val hasAutoPromptedStartupPerms by viewModel.hasAutoPromptedStartupPerms.collectAsStateWithLifecycle()
+
+    LaunchedEffect(preferences.isFloatingMouseVisible) {
+        if (!preferences.isFloatingMouseVisible) {
+            viewModel.mouseController.updateTrackpadBounds(Rect.Zero)
+        }
+    }
 
     var showDesktopContextMenu by remember { mutableStateOf(false) }
+    var contextMenuAnchorPx by remember { mutableStateOf(Offset(140f, 120f)) }
+    var showDesktopNewFolderDialog by remember { mutableStateOf(false) }
 
     val runtimePermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -194,7 +245,6 @@ fun DesktopShellScreen(
             PermissionActionType.SCREEN_PINNING_LOCK -> {
                 if (activity != null) {
                     if (SystemLockController.isInLockTaskMode(context)) {
-                        // Only Shutdown exits LockTask; keep lock active unless shutting down
                         viewModel.openShutdownPrompt()
                     } else {
                         SystemLockController.startStrictLockTask(activity)
@@ -206,16 +256,56 @@ fun DesktopShellScreen(
         }
     }
 
+    fun requestDefaultLauncherAction() {
+        val intent = SystemLockController.openDefaultLauncherSettings(context)
+        if (intent != null) {
+            runCatching { settingsLauncher.launch(intent) }
+                .onFailure {
+                    runCatching {
+                        settingsLauncher.launch(
+                            SystemLockController.openHomeSettingsFallbackIntent()
+                        )
+                    }
+                }
+        }
+    }
+
+    fun openHomeSettingsFallbackAction() {
+        runCatching {
+            settingsLauncher.launch(SystemLockController.openHomeSettingsFallbackIntent())
+        }
+    }
+
+    fun activateScreenPinningAction() {
+        if (activity != null) {
+            SystemLockController.startStrictLockTask(activity)
+            viewModel.refreshSystemState()
+        }
+    }
+
+    fun openPinningSecuritySettingsAction() {
+        runCatching {
+            settingsLauncher.launch(SystemLockController.openPinningSecuritySettingsIntent())
+        }
+    }
+
     // STRICT BACK BLOCK: Back button NEVER exits DeskDroid OS.
     BackHandler(enabled = true) {
         when {
+            insideGuardNotice != null -> viewModel.dismissInsideGuardNotice()
             isShutdownDialogOpen -> viewModel.dismissShutdownPrompt()
-            isStartMenuOpen || isControlCenterOpen -> viewModel.closeOverlays()
-            else -> {
-                // Keep user strictly inside DeskDroid OS
+            isStartMenuOpen || isControlCenterOpen || isCalendarOpen || isTaskViewOpen || isWidgetsOpen || isHiddenTrayOpen -> {
+                viewModel.closeOverlays()
             }
+            else -> Unit
         }
     }
+
+    val shouldShowBootLockGate = preferences.requireMandatoryLockGate &&
+        (!telemetry.isDefaultLauncher || !telemetry.isInLockTaskMode) &&
+        !isShuttingDown &&
+        sessionPhase != DesktopSessionPhase.BOOTING &&
+        sessionPhase != DesktopSessionPhase.OOBE_SETUP
 
     val focusedWindow = remember(windows) {
         windows.filterNot { it.isMinimized }.maxByOrNull { it.zIndex }
@@ -224,38 +314,31 @@ fun DesktopShellScreen(
         windows.sortedBy { it.zIndex }
     }
 
-    val desktopShortcuts = remember(installedApps, preferences.pinnedPackages) {
-        val base = mutableListOf(
+    val desktopShortcuts = remember(installedApps, preferences.pinnedPackages, desktopSortMode) {
+        val core = mutableListOf(
             DesktopShortcut("pc", "This PC", appType = DesktopAppType.FILE_EXPLORER),
-            DesktopShortcut("browser", "DeskBrowser", appType = DesktopAppType.BROWSER),
-            DesktopShortcut("apps", "All Apps", appType = DesktopAppType.APP_DRAWER),
+            DesktopShortcut("recycle", "Recycle Bin", appType = DesktopAppType.RECYCLE_BIN),
+            DesktopShortcut("browser", "Microsoft Edge", appType = DesktopAppType.BROWSER),
+            DesktopShortcut("taskmgr", "Task Manager", appType = DesktopAppType.TASK_MANAGER),
+            DesktopShortcut("paint", "Paint", appType = DesktopAppType.PAINT),
             DesktopShortcut("notepad", "Notepad", appType = DesktopAppType.NOTEPAD),
+            DesktopShortcut("camera", "Camera", appType = DesktopAppType.CAMERA),
+            DesktopShortcut("terminal", "Windows Terminal", appType = DesktopAppType.TERMINAL),
             DesktopShortcut("calc", "Calculator", appType = DesktopAppType.CALCULATOR),
-            DesktopShortcut("terminal", "Console", appType = DesktopAppType.TERMINAL),
-            DesktopShortcut("monitor", "Sys Monitor", appType = DesktopAppType.SYSTEM_MONITOR),
-            DesktopShortcut("perms", "Permissions", appType = DesktopAppType.PERMISSIONS_HUB),
+            DesktopShortcut("apps", "All apps", appType = DesktopAppType.APP_DRAWER),
+            DesktopShortcut("monitor", "System Info", appType = DesktopAppType.SYSTEM_MONITOR),
+            DesktopShortcut("perms", "Windows Security", appType = DesktopAppType.PERMISSIONS_HUB),
             DesktopShortcut("settings", "Settings", appType = DesktopAppType.SETTINGS)
         )
-        // Add Chrome shortcut automatically if installed
-        installedApps.firstOrNull { it.packageName == "com.android.chrome" }?.let { chrome ->
-            base.add(
-                DesktopShortcut(
-                    id = "pin_${chrome.packageName}",
-                    label = chrome.label,
-                    packageName = chrome.packageName
-                )
-            )
-        }
-        // Add user-pinned apps
-        preferences.pinnedPackages.forEach { pkg ->
-            if (pkg != "com.android.chrome") {
-                installedApps.firstOrNull { it.packageName == pkg }?.let { app ->
-                    base.add(DesktopShortcut("pin_$pkg", app.label, packageName = pkg))
-                }
+        val pinned = preferences.pinnedPackages.mapNotNull { pkg ->
+            installedApps.firstOrNull { it.packageName == pkg }?.let { app ->
+                DesktopShortcut("pin_$pkg", app.label, packageName = pkg)
             }
         }
-        base.add(DesktopShortcut("shutdown_pc", "Shut Down", isShutdown = true))
-        base
+        when (desktopSortMode) {
+            DesktopSortMode.NAME -> (core + pinned).sortedBy { it.label.lowercase() }
+            DesktopSortMode.TYPE -> core + pinned.sortedBy { it.label.lowercase() }
+        }
     }
 
     Box(
@@ -268,421 +351,617 @@ fun DesktopShellScreen(
                 )
             }
     ) {
-        // Wallpaper
-        DesktopWallpaper(variant = preferences.wallpaperVariant)
-
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top Thin Desktop Status Strip (respects camera notch / status bar)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0x660F1522))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = if (telemetry.isInLockTaskMode) EmeraldSuccess else CyanAccent,
-                        modifier = Modifier.size(12.dp)
-                    )
-                    Text(
-                        text = if (telemetry.isInLockTaskMode) {
-                            "DeskDroid OS • Shutdown-Locked"
-                        } else {
-                            "DeskDroid OS • Back Locked"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = IceWhite
-                    )
-                }
-
-                if (!telemetry.isDefaultLauncher || !SystemLockController.hasAllFilesAccess(context)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(AmberWarning.copy(alpha = 0.22f))
-                            .border(1.dp, AmberWarning.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                            .clickable { viewModel.openAppWindow(DesktopAppType.PERMISSIONS_HUB) }
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                            .testTag("setup_banner_chip")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = null,
-                            tint = AmberWarning,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Setup Permissions",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = IceWhite
-                        )
-                    }
-                }
+        when (sessionPhase) {
+            DesktopSessionPhase.BOOTING -> {
+                PcBootSplashScreen()
             }
 
-            // Main Workspace Area + Side Trackpad Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                if (isTrackpadVisible && preferences.trackpadSide == TrackpadSide.LEFT) {
-                    SideTrackpadStrip(
-                        mouseController = viewModel.mouseController,
-                        side = TrackpadSide.LEFT,
-                        sensitivity = preferences.trackpadSensitivity,
-                        isExpanded = true,
-                        onToggleExpanded = { viewModel.toggleTrackpadVisible() },
-                        onRightClickAction = { showDesktopContextMenu = true }
-                    )
-                } else if (!isTrackpadVisible && preferences.trackpadSide == TrackpadSide.LEFT) {
-                    SideTrackpadStrip(
-                        mouseController = viewModel.mouseController,
-                        side = TrackpadSide.LEFT,
-                        sensitivity = preferences.trackpadSensitivity,
-                        isExpanded = false,
-                        onToggleExpanded = { viewModel.toggleTrackpadVisible() },
-                        onRightClickAction = { showDesktopContextMenu = true }
-                    )
-                }
+            DesktopSessionPhase.OOBE_SETUP -> {
+                Win11OobeWizard(
+                    permissions = permissions,
+                    telemetry = telemetry,
+                    requireMandatoryLockGate = preferences.requireMandatoryLockGate,
+                    hasAutoPrompted = hasAutoPromptedStartupPerms,
+                    onAutoPromptRuntimePermissions = {
+                        viewModel.markStartupPermissionsPrompted()
+                        requestAllRuntimePermissions()
+                    },
+                    onGrantAllRuntime = { requestAllRuntimePermissions() },
+                    onActionPermission = { handlePermissionAction(it) },
+                    onRequestDefaultLauncher = { requestDefaultLauncherAction() },
+                    onOpenHomeSettingsFallback = { openHomeSettingsFallbackAction() },
+                    onActivateScreenPinning = { activateScreenPinningAction() },
+                    onOpenPinningSecuritySettings = { openPinningSecuritySettingsAction() },
+                    onRefreshStatus = { viewModel.refreshSystemState() },
+                    onFinishSetup = { viewModel.proceedFromOobe() },
+                    onShutdownClick = { viewModel.openShutdownPrompt() }
+                )
+            }
 
-                // Desktop Workspace Canvas + Floating Multi-Window Stack
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onTap = { viewModel.closeOverlays() },
-                                onLongPress = { showDesktopContextMenu = true }
-                            )
-                        }
-                ) {
-                    val wsWidthDp = maxWidth.value
-                    val wsHeightDp = maxHeight.value
-                    viewModel.updateWorkspaceViewportDp(wsWidthDp, wsHeightDp)
+            DesktopSessionPhase.SIGN_IN -> {
+                Win11SignInScreen(
+                    userName = preferences.pcUserName,
+                    wallpaperVariant = preferences.wallpaperVariant,
+                    telemetry = telemetry,
+                    onSignIn = { viewModel.signInToDesktop() },
+                    onRestart = { viewModel.restartPcSession() },
+                    onShutdown = { viewModel.openShutdownPrompt() }
+                )
+            }
 
-                    // Desktop Icons Grid
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 86.dp),
-                        contentPadding = PaddingValues(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(desktopShortcuts, key = { it.id }) { shortcut ->
-                            val pinnedApp = shortcut.packageName?.let { pkg ->
-                                installedApps.firstOrNull { it.packageName == pkg }
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        viewModel.closeOverlays()
-                                        when {
-                                            shortcut.isShutdown -> viewModel.openShutdownPrompt()
-                                            shortcut.appType != null -> viewModel.openAppWindow(shortcut.appType)
-                                            shortcut.packageName != null -> viewModel.launchExternalApp(shortcut.packageName)
-                                        }
+            DesktopSessionPhase.DESKTOP -> {
+                DesktopWallpaper(variant = preferences.wallpaperVariant)
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Full-Bleed Windows 11 Pro Desktop Workspace (Zero Top Android Bar)
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onTap = { viewModel.closeOverlays() },
+                                    onLongPress = { offset ->
+                                        contextMenuAnchorPx = offset
+                                        showDesktopContextMenu = true
                                     }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp)
-                                    .testTag("desktop_icon_${shortcut.id}")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (shortcut.isShutdown) ShutdownRed.copy(alpha = 0.2f)
-                                            else Color(0x88161D2B)
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (shortcut.isShutdown) ShutdownRed.copy(alpha = 0.55f) else GlassBorder,
-                                            RoundedCornerShape(12.dp)
-                                        )
-                                ) {
-                                    when {
-                                        shortcut.isShutdown -> Icon(
-                                            imageVector = Icons.Rounded.PowerSettingsNew,
-                                            contentDescription = shortcut.label,
-                                            tint = ShutdownRed,
-                                            modifier = Modifier.size(26.dp)
-                                        )
-                                        shortcut.appType != null -> Icon(
-                                            imageVector = appIconForType(shortcut.appType),
-                                            contentDescription = shortcut.label,
-                                            tint = appColorForType(shortcut.appType),
-                                            modifier = Modifier.size(26.dp)
-                                        )
-                                        else -> DrawableAppIcon(
-                                            drawable = pinnedApp?.icon,
-                                            contentDescription = shortcut.label,
-                                            modifier = Modifier.size(30.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(5.dp))
-                                Text(
-                                    text = shortcut.label,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = IceWhite,
-                                    maxLines = 1,
-                                    textAlign = TextAlign.Center,
-                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        }
-                    }
+                    ) {
+                        val wsWidthDp = maxWidth.value
+                        val wsHeightDp = maxHeight.value
+                        viewModel.updateWorkspaceViewportDp(wsWidthDp, wsHeightDp)
 
-                    // Active Windows Stack
-                    sortedWindows.forEach { win ->
-                        DesktopWindowFrame(
-                            window = win,
-                            isFocused = win.id == focusedWindow?.id,
-                            workspaceWidthDp = wsWidthDp,
-                            workspaceHeightDp = wsHeightDp,
-                            onFocus = { viewModel.focusWindow(win.id) },
-                            onMinimize = { viewModel.toggleMinimizeWindow(win.id) },
-                            onToggleMaximize = { viewModel.toggleMaximizeWindow(win.id) },
-                            onClose = { viewModel.closeWindow(win.id) },
-                            onMove = { dx, dy -> viewModel.moveWindow(win.id, dx, dy) },
-                            onResize = { dw, dh -> viewModel.resizeWindow(win.id, dw, dh) }
+                        // Left-Aligned Vertical Borderless Windows 11 Desktop Icon Columns
+                        val cellDp = preferences.iconSize.cellDp
+                        val iconBoxDp = preferences.iconSize.iconDp
+                        val rowsPerColumn = ((wsHeightDp - 24f) / (cellDp + 10f)).toInt().coerceAtLeast(3)
+                        val columns = remember(desktopShortcuts, rowsPerColumn) {
+                            desktopShortcuts.chunked(rowsPerColumn)
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .horizontalScroll(rememberScrollState())
+                                .padding(10.dp)
                         ) {
-                            when (win.appType) {
-                                DesktopAppType.FILE_EXPLORER -> FileExplorerWindow(
-                                    currentPath = currentDir,
-                                    files = files,
-                                    hasAllFilesPermission = SystemLockController.hasAllFilesAccess(context),
-                                    clipboardPath = clipboardPath,
-                                    statusMessage = fileStatus,
-                                    onNavigateUp = { viewModel.navigateUpDirectory() },
-                                    onRefresh = { viewModel.loadDirectory(currentDir) },
-                                    onQuickLocation = { viewModel.navigateToQuickLocation(it) },
-                                    onOpenItem = { viewModel.openFileItem(it) },
-                                    onCreateFolder = { viewModel.createNewFolder(it) },
-                                    onRenameItem = { item, name -> viewModel.renameFile(item, name) },
-                                    onDeleteItem = { viewModel.deleteFile(it) },
-                                    onCopyItem = { viewModel.copyFileToClipboard(it) },
-                                    onPasteHere = { viewModel.pasteClipboardHere() },
-                                    onRequestStoragePermission = {
-                                        runCatching {
-                                            settingsLauncher.launch(
-                                                SystemLockController.openAllFilesAccessIntent(context)
+                            columns.forEach { colShortcuts ->
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    colShortcuts.forEach { shortcut ->
+                                        val pinnedApp = shortcut.packageName?.let { pkg ->
+                                            installedApps.firstOrNull { it.packageName == pkg }
+                                        }
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .width(cellDp.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .clickable {
+                                                    viewModel.closeOverlays()
+                                                    when {
+                                                        shortcut.isShutdown -> viewModel.openShutdownPrompt()
+                                                        shortcut.appType != null -> viewModel.openAppWindow(shortcut.appType)
+                                                        shortcut.packageName != null -> viewModel.launchInstalledOrInsideApp(shortcut.packageName)
+                                                    }
+                                                }
+                                                .padding(vertical = 4.dp, horizontal = 3.dp)
+                                                .testTag("desktop_icon_${shortcut.id}")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.size(iconBoxDp.dp)
+                                            ) {
+                                                when {
+                                                    shortcut.isShutdown -> Icon(
+                                                        imageVector = Icons.Rounded.PowerSettingsNew,
+                                                        contentDescription = shortcut.label,
+                                                        tint = ShutdownRed,
+                                                        modifier = Modifier.size((iconBoxDp * 0.72f).dp)
+                                                    )
+                                                    shortcut.appType != null -> Icon(
+                                                        imageVector = appIconForType(shortcut.appType),
+                                                        contentDescription = shortcut.label,
+                                                        tint = appColorForType(shortcut.appType),
+                                                        modifier = Modifier.size((iconBoxDp * 0.74f).dp)
+                                                    )
+                                                    else -> DrawableAppIcon(
+                                                        drawable = pinnedApp?.icon,
+                                                        contentDescription = shortcut.label,
+                                                        modifier = Modifier.size((iconBoxDp * 0.76f).dp)
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Text(
+                                                text = shortcut.label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    shadow = Shadow(
+                                                        color = Color(0xE0000000),
+                                                        offset = Offset(1f, 1.5f),
+                                                        blurRadius = 4f
+                                                    )
+                                                ),
+                                                color = IceWhite,
+                                                maxLines = 2,
+                                                lineHeight = 12.sp,
+                                                textAlign = TextAlign.Center,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                    },
-                                    onClearStatus = { viewModel.clearFileStatusMessage() }
-                                )
-                                DesktopAppType.BROWSER -> DeskBrowserWindow(
-                                    initialUrl = browserUrl,
-                                    isDesktopMode = isDesktopUa,
-                                    bookmarks = preferences.bookmarks,
-                                    onUrlSubmitted = { viewModel.setBrowserUrl(it) },
-                                    onToggleDesktopMode = { viewModel.toggleDesktopUserAgent() },
-                                    onAddBookmark = { title, url -> viewModel.addBrowserBookmark(title, url) },
-                                    onLaunchExternalChrome = {
-                                        if (!viewModel.launchExternalApp("com.android.chrome")) {
-                                            viewModel.openAppWindow(DesktopAppType.APP_DRAWER)
-                                        }
                                     }
-                                )
-                                DesktopAppType.APP_DRAWER -> AppDrawerWindow(
-                                    apps = installedApps,
-                                    isLoading = isLoadingApps,
-                                    pinnedPackages = preferences.pinnedPackages,
-                                    onRefresh = { viewModel.refreshInstalledApps() },
-                                    onLaunchApp = { viewModel.launchExternalApp(it) },
-                                    onTogglePin = { viewModel.togglePinPackage(it) },
-                                    onOpenAppInfo = { viewModel.openAppInfo(it) }
-                                )
-                                DesktopAppType.NOTEPAD -> NotepadWindow(
-                                    text = notepadText,
-                                    currentFilePath = notepadPath,
-                                    onTextChange = { viewModel.updateNotepadText(it) },
-                                    onNewNote = { viewModel.createNewNote() },
-                                    onSave = { viewModel.saveCurrentNote(it) }
-                                )
-                                DesktopAppType.SYSTEM_MONITOR -> SystemMonitorWindow(
-                                    telemetry = telemetry,
-                                    installedAppCount = installedApps.size,
-                                    onOpenPermissions = { viewModel.openAppWindow(DesktopAppType.PERMISSIONS_HUB) }
-                                )
-                                DesktopAppType.PERMISSIONS_HUB -> PermissionsHubWindow(
-                                    permissions = permissions,
-                                    onGrantAllRuntime = { requestAllRuntimePermissions() },
-                                    onActionPermission = { handlePermissionAction(it) },
-                                    onRefresh = { viewModel.refreshSystemState() }
-                                )
-                                DesktopAppType.MEDIA_VIEWER -> MediaViewerWindow(
-                                    filePath = win.payload
-                                )
-                                DesktopAppType.CALCULATOR -> CalculatorWindow()
-                                DesktopAppType.TERMINAL -> TerminalWindow(
-                                    lines = terminalLines,
-                                    onExecuteCommand = { viewModel.runTerminalCommand(it) }
-                                )
-                                DesktopAppType.SETTINGS -> SettingsWindow(
-                                    preferences = preferences,
-                                    onWallpaperChange = { viewModel.setWallpaperVariant(it) },
-                                    onOrientationChange = { viewModel.setOrientationPreference(it) },
-                                    onTrackpadSideChange = { viewModel.setTrackpadSide(it) },
-                                    onSensitivityChange = { viewModel.setTrackpadSensitivity(it) },
-                                    onStrictLockToggle = { viewModel.setStrictLockOnStart(it) },
-                                    onSaveShutdownPin = { viewModel.setShutdownPin(it) },
-                                    onOpenPermissions = { viewModel.openAppWindow(DesktopAppType.PERMISSIONS_HUB) }
-                                )
-                            }
-                        }
-                    }
-
-                    // Desktop Right-Click Context Menu
-                    DropdownMenu(
-                        expanded = showDesktopContextMenu,
-                        onDismissRequest = { showDesktopContextMenu = false },
-                        modifier = Modifier.background(GlassElevated)
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Open File Explorer") },
-                            onClick = {
-                                showDesktopContextMenu = false
-                                viewModel.openAppWindow(DesktopAppType.FILE_EXPLORER)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Open DeskBrowser") },
-                            onClick = {
-                                showDesktopContextMenu = false
-                                viewModel.openAppWindow(DesktopAppType.BROWSER)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Minimize All Windows") },
-                            onClick = {
-                                showDesktopContextMenu = false
-                                viewModel.minimizeAllWindows()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Permissions & Lock Mode") },
-                            onClick = {
-                                showDesktopContextMenu = false
-                                viewModel.openAppWindow(DesktopAppType.PERMISSIONS_HUB)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Desktop Settings") },
-                            onClick = {
-                                showDesktopContextMenu = false
-                                viewModel.openAppWindow(DesktopAppType.SETTINGS)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Shut Down DeskDroid OS", color = ShutdownRed) },
-                            onClick = {
-                                showDesktopContextMenu = false
-                                viewModel.openShutdownPrompt()
-                            }
-                        )
-                    }
-
-                    // Start Menu Overlay (anchored bottom-left above taskbar)
-                    StartMenuOverlay(
-                        visible = isStartMenuOpen,
-                        installedApps = installedApps,
-                        pinnedPackages = preferences.pinnedPackages,
-                        telemetry = telemetry,
-                        onDismiss = { viewModel.closeOverlays() },
-                        onOpenBuiltInApp = { viewModel.openAppWindow(it) },
-                        onLaunchInstalledApp = { viewModel.launchExternalApp(it) },
-                        onTogglePinApp = { viewModel.togglePinPackage(it) },
-                        onShutdownClick = { viewModel.openShutdownPrompt() },
-                        modifier = Modifier.align(Alignment.BottomStart)
-                    )
-
-                    // Quick Control Center Overlay (anchored bottom-right above taskbar)
-                    ControlCenterOverlay(
-                        visible = isControlCenterOpen,
-                        preferences = preferences,
-                        telemetry = telemetry,
-                        onOrientationChange = { viewModel.setOrientationPreference(it) },
-                        onTrackpadSideChange = { viewModel.setTrackpadSide(it) },
-                        onSensitivityChange = { viewModel.setTrackpadSensitivity(it) },
-                        onToggleLockTask = {
-                            if (activity != null) {
-                                if (SystemLockController.isInLockTaskMode(context)) {
-                                    viewModel.openShutdownPrompt()
-                                } else {
-                                    SystemLockController.startStrictLockTask(activity)
-                                    viewModel.refreshSystemState()
                                 }
                             }
+                        }
+
+                            // Active Multi-Window Stack
+                            sortedWindows.forEach { win ->
+                                DesktopWindowFrame(
+                                    window = win,
+                                    isFocused = win.id == focusedWindow?.id,
+                                    workspaceWidthDp = wsWidthDp,
+                                    workspaceHeightDp = wsHeightDp,
+                                    onFocus = { viewModel.focusWindow(win.id) },
+                                    onMinimize = { viewModel.toggleMinimizeWindow(win.id) },
+                                    onToggleMaximize = { viewModel.toggleMaximizeWindow(win.id) },
+                                    onSnapMode = { viewModel.setWindowSnapMode(win.id, it) },
+                                    onClose = { viewModel.closeWindow(win.id) },
+                                    onMove = { dx, dy -> viewModel.moveWindow(win.id, dx, dy) },
+                                    onResize = { dw, dh -> viewModel.resizeWindow(win.id, dw, dh) }
+                                ) {
+                                    when (win.appType) {
+                                        DesktopAppType.FILE_EXPLORER -> FileExplorerWindow(
+                                            currentPath = currentDir,
+                                            files = files,
+                                            telemetry = telemetry,
+                                            hasAllFilesPermission = SystemLockController.hasAllFilesAccess(context),
+                                            clipboardPath = clipboardPath,
+                                            statusMessage = fileStatus,
+                                            onNavigateUp = { viewModel.navigateUpDirectory() },
+                                            onRefresh = { viewModel.loadDirectory(currentDir) },
+                                            onQuickLocation = { viewModel.navigateToQuickLocation(it) },
+                                            onOpenRecycleBin = { viewModel.openAppWindow(DesktopAppType.RECYCLE_BIN) },
+                                            onOpenItem = { viewModel.openFileItem(it) },
+                                            onCreateFolder = { viewModel.createNewFolder(it) },
+                                            onCreateTextFile = { viewModel.createNewTextFile(it) },
+                                            onRenameItem = { item, name -> viewModel.renameFile(item, name) },
+                                            onDeleteItem = { viewModel.moveFileToRecycleBin(it) },
+                                            onCopyItem = { viewModel.copyFileToClipboard(it) },
+                                            onCutItem = { viewModel.cutFileToClipboard(it) },
+                                            onPasteHere = { viewModel.pasteClipboardHere() },
+                                            onRequestStoragePermission = {
+                                                runCatching {
+                                                    settingsLauncher.launch(
+                                                        SystemLockController.openAllFilesAccessIntent(context)
+                                                    )
+                                                }
+                                            },
+                                            onClearStatus = { viewModel.clearFileStatusMessage() }
+                                        )
+                                        DesktopAppType.RECYCLE_BIN -> RecycleBinWindow(
+                                            entries = recycleEntries,
+                                            onRestore = { viewModel.restoreRecycleEntry(it) },
+                                            onDeleteForever = { viewModel.permanentlyDeleteRecycleEntry(it) },
+                                            onEmptyBin = { viewModel.emptyRecycleBin() },
+                                            onRefresh = { viewModel.refreshRecycleBin() }
+                                        )
+                                        DesktopAppType.BROWSER -> DeskBrowserWindow(
+                                            tabs = browserTabs,
+                                            activeTabId = activeBrowserTabId,
+                                            webApps = viewModel.builtInWebApps,
+                                            bookmarks = preferences.bookmarks,
+                                            onSelectTab = { viewModel.selectBrowserTab(it) },
+                                            onAddTab = { viewModel.addBrowserTab() },
+                                            onCloseTab = { viewModel.closeBrowserTab(it) },
+                                            onUpdateTab = { id, url, title, ua ->
+                                                viewModel.updateBrowserTab(id, url, title, ua)
+                                            },
+                                            onAddBookmark = { title, url -> viewModel.addBrowserBookmark(title, url) }
+                                        )
+                                        DesktopAppType.TASK_MANAGER -> TaskManagerWindow(
+                                            windows = windows,
+                                            installedApps = installedApps,
+                                            telemetry = telemetry,
+                                            history = telemetryHistory,
+                                            onFocusWindow = { viewModel.focusWindow(it) },
+                                            onEndTaskWindow = { viewModel.closeWindow(it) }
+                                        )
+                                        DesktopAppType.PAINT -> PaintStudioWindow(
+                                            photosDir = viewModel.getCapturedPhotosDir(),
+                                            onSavedPng = { path ->
+                                                val parent = File(path).parent
+                                                if (parent == currentDir) viewModel.loadDirectory(currentDir)
+                                            }
+                                        )
+                                        DesktopAppType.CAMERA -> CameraWindow(
+                                            photosDir = viewModel.getCapturedPhotosDir(),
+                                            onPhotoSaved = { path ->
+                                                val parent = File(path).parent
+                                                if (parent == currentDir) viewModel.loadDirectory(currentDir)
+                                            }
+                                        )
+                                        DesktopAppType.APP_DRAWER -> AppDrawerWindow(
+                                            apps = installedApps,
+                                            isLoading = isLoadingApps,
+                                            insideOnlyMode = preferences.insideOnlyMode,
+                                            pinnedPackages = preferences.pinnedPackages,
+                                            onRefresh = { viewModel.refreshInstalledApps() },
+                                            onLaunchApp = { viewModel.launchInstalledOrInsideApp(it) },
+                                            onTogglePin = { viewModel.togglePinPackage(it) },
+                                            onOpenAppInfo = { viewModel.openAppInfo(it) }
+                                        )
+                                        DesktopAppType.NOTEPAD -> NotepadWindow(
+                                            text = notepadText,
+                                            currentFilePath = notepadPath,
+                                            onTextChange = { viewModel.updateNotepadText(it) },
+                                            onNewNote = { viewModel.createNewNote() },
+                                            onSave = { viewModel.saveCurrentNote(it) }
+                                        )
+                                        DesktopAppType.SYSTEM_MONITOR -> SystemMonitorWindow(
+                                            telemetry = telemetry,
+                                            installedAppCount = installedApps.size,
+                                            onOpenPermissions = { viewModel.openAppWindow(DesktopAppType.PERMISSIONS_HUB) }
+                                        )
+                                        DesktopAppType.PERMISSIONS_HUB -> PermissionsHubWindow(
+                                            permissions = permissions,
+                                            onGrantAllRuntime = { requestAllRuntimePermissions() },
+                                            onActionPermission = { handlePermissionAction(it) },
+                                            onRefresh = { viewModel.refreshSystemState() }
+                                        )
+                                        DesktopAppType.MEDIA_VIEWER -> MediaViewerWindow(
+                                            filePath = win.payload
+                                        )
+                                        DesktopAppType.CALCULATOR -> CalculatorWindow()
+                                        DesktopAppType.TERMINAL -> TerminalWindow(
+                                            lines = terminalLines,
+                                            onExecuteCommand = { viewModel.runTerminalCommand(it) }
+                                        )
+                                        DesktopAppType.SETTINGS -> SettingsWindow(
+                                            preferences = preferences,
+                                            onWallpaperChange = { viewModel.setWallpaperVariant(it) },
+                                            onOrientationChange = { viewModel.setOrientationPreference(it) },
+                                            onNightLightChange = { viewModel.setNightLightEnabled(it) },
+                                            onIconSizeChange = { viewModel.setIconSize(it) },
+                                            onPcUserNameChange = { viewModel.setPcUserName(it) },
+                                            onFloatingMouseVisibleChange = { viewModel.setFloatingMouseVisible(it) },
+                                            onFloatingMouseLockedChange = { viewModel.setFloatingMouseLocked(it) },
+                                            onFloatingMouseScaleChange = { viewModel.setFloatingMouseScale(it) },
+                                            onFloatingMousePresetPosition = { x, y ->
+                                                viewModel.setFloatingMousePosition(x, y)
+                                            },
+                                            onSensitivityChange = { viewModel.setTrackpadSensitivity(it) },
+                                            onStrictLockToggle = { viewModel.setStrictLockOnStart(it) },
+                                            onInsideOnlyToggle = { viewModel.setInsideOnlyMode(it) },
+                                            onMandatoryGateToggle = { viewModel.setRequireMandatoryLockGate(it) },
+                                            onSaveShutdownPin = { viewModel.setShutdownPin(it) },
+                                            onOpenPermissions = { viewModel.openAppWindow(DesktopAppType.PERMISSIONS_HUB) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Cursor-Anchored Windows 11 Desktop Right-Click Context Menu
+                            val maxAnchorX = with(density) { (wsWidthDp - 190f).coerceAtLeast(24f).dp.toPx() }
+                            val maxAnchorY = with(density) { (wsHeightDp - 240f).coerceAtLeast(24f).dp.toPx() }
+                            Box(
+                                modifier = Modifier
+                                    .offset {
+                                        IntOffset(
+                                            x = contextMenuAnchorPx.x.coerceIn(12f, maxAnchorX).roundToInt(),
+                                            y = contextMenuAnchorPx.y.coerceIn(12f, maxAnchorY).roundToInt()
+                                        )
+                                    }
+                                    .size(1.dp)
+                            ) {
+                                DropdownMenu(
+                                    expanded = showDesktopContextMenu,
+                                    onDismissRequest = { showDesktopContextMenu = false },
+                                    modifier = Modifier.background(GlassElevated)
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            val nextSize = when (preferences.iconSize) {
+                                                DesktopIconSize.SMALL -> "Medium"
+                                                DesktopIconSize.MEDIUM -> "Large"
+                                                DesktopIconSize.LARGE -> "Small"
+                                            }
+                                            Text("View: Switch to $nextSize icons")
+                                        },
+                                        leadingIcon = { Icon(Icons.Rounded.ViewModule, contentDescription = null) },
+                                        onClick = {
+                                            showDesktopContextMenu = false
+                                            val next = when (preferences.iconSize) {
+                                                DesktopIconSize.SMALL -> DesktopIconSize.MEDIUM
+                                                DesktopIconSize.MEDIUM -> DesktopIconSize.LARGE
+                                                DesktopIconSize.LARGE -> DesktopIconSize.SMALL
+                                            }
+                                            viewModel.setIconSize(next)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            val nextMode = if (desktopSortMode == DesktopSortMode.NAME) {
+                                                DesktopSortMode.TYPE
+                                            } else {
+                                                DesktopSortMode.NAME
+                                            }
+                                            Text("Sort by: ${nextMode.label}")
+                                        },
+                                        leadingIcon = { Icon(Icons.Rounded.SortByAlpha, contentDescription = null) },
+                                        onClick = {
+                                            showDesktopContextMenu = false
+                                            val nextMode = if (desktopSortMode == DesktopSortMode.NAME) {
+                                                DesktopSortMode.TYPE
+                                            } else {
+                                                DesktopSortMode.NAME
+                                            }
+                                            viewModel.setDesktopSortMode(nextMode)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Refresh") },
+                                        leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                                        onClick = {
+                                            showDesktopContextMenu = false
+                                            viewModel.refreshSystemState()
+                                            viewModel.loadDirectory(currentDir)
+                                            viewModel.refreshRecycleBin()
+                                        }
+                                    )
+                                    HorizontalDivider(color = GlassBorder)
+                                    DropdownMenuItem(
+                                        text = { Text("New Folder") },
+                                        leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, tint = AmberWarning) },
+                                        onClick = {
+                                            showDesktopContextMenu = false
+                                            showDesktopNewFolderDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("New Text Document") },
+                                        leadingIcon = { Icon(Icons.Rounded.NoteAdd, contentDescription = null, tint = CyanAccent) },
+                                        onClick = {
+                                            showDesktopContextMenu = false
+                                            viewModel.createNewNote()
+                                            viewModel.openAppWindow(DesktopAppType.NOTEPAD)
+                                        }
+                                    )
+                                    HorizontalDivider(color = GlassBorder)
+                                    DropdownMenuItem(
+                                        text = { Text("Open in Terminal") },
+                                        leadingIcon = { Icon(Icons.Rounded.Terminal, contentDescription = null) },
+                                        onClick = {
+                                            showDesktopContextMenu = false
+                                            viewModel.openAppWindow(DesktopAppType.TERMINAL)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Personalize") },
+                                        leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                                        onClick = {
+                                            showDesktopContextMenu = false
+                                            viewModel.openAppWindow(DesktopAppType.SETTINGS)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Shut down", color = ShutdownRed) },
+                                        leadingIcon = { Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, tint = ShutdownRed) },
+                                        onClick = {
+                                            showDesktopContextMenu = false
+                                            viewModel.openShutdownPrompt()
+                                        }
+                                    )
+                                }
+                            }
+
+                            // Floating Original PC Mouse Widget (Bottom-Right default, 5s hold to move, tiny lock button)
+                            if (preferences.isFloatingMouseVisible) {
+                                FloatingPcMouse(
+                                    mouseController = viewModel.mouseController,
+                                    workspaceWidthDp = wsWidthDp,
+                                    workspaceHeightDp = wsHeightDp,
+                                    scale = preferences.floatingMouseScale,
+                                    xFraction = preferences.floatingMouseXFraction,
+                                    yFraction = preferences.floatingMouseYFraction,
+                                    isLocked = preferences.isFloatingMouseLocked,
+                                    sensitivity = preferences.trackpadSensitivity,
+                                    onPositionChanged = { xFrac, yFrac ->
+                                        viewModel.setFloatingMousePosition(xFrac, yFrac)
+                                    },
+                                    onToggleLock = { viewModel.toggleFloatingMouseLocked() },
+                                    onRightClickAction = {
+                                        contextMenuAnchorPx = viewModel.mouseController.cursorPosition
+                                        showDesktopContextMenu = true
+                                    }
+                                )
+                            }
+
+                            // Windows 11 Task View Multi-Window Switcher
+                            TaskViewOverlay(
+                                visible = isTaskViewOpen,
+                                windows = windows,
+                                onFocusWindow = { viewModel.focusWindow(it) },
+                                onCloseWindow = { viewModel.closeWindow(it) },
+                                onDismiss = { viewModel.closeOverlays() }
+                            )
+
+                            // Bottom-Left Windows 11 Widgets Flyout
+                            WidgetsFlyoutOverlay(
+                                visible = isWidgetsOpen,
+                                telemetry = telemetry,
+                                onOpenTaskManager = { viewModel.openAppWindow(DesktopAppType.TASK_MANAGER) },
+                                onOpenBrowser = { viewModel.openAppWindow(DesktopAppType.BROWSER) },
+                                onOpenSettings = { viewModel.openAppWindow(DesktopAppType.SETTINGS) },
+                                modifier = Modifier.align(Alignment.BottomStart)
+                            )
+
+                            // Centered Windows 11 Start Menu (Pinned + Recommended + Footer)
+                            StartMenuOverlay(
+                                visible = isStartMenuOpen,
+                                installedApps = installedApps,
+                                pinnedPackages = preferences.pinnedPackages,
+                                recommendedItems = recommendedItems,
+                                userName = preferences.pcUserName,
+                                onDismiss = { viewModel.closeOverlays() },
+                                onOpenBuiltInApp = { viewModel.openAppWindow(it) },
+                                onOpenRecommended = { item ->
+                                    viewModel.openAppWindow(item.appType, payload = item.payload, customTitle = item.title)
+                                },
+                                onLaunchInstalledApp = { viewModel.launchInstalledOrInsideApp(it) },
+                                onTogglePinApp = { viewModel.togglePinPackage(it) },
+                                onLockPc = { viewModel.lockPcScreen() },
+                                onRestartPc = { viewModel.restartPcSession() },
+                                onShutdownClick = { viewModel.openShutdownPrompt() },
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
+
+                            // System Tray Hidden Icons Flyout (^)
+                            HiddenTrayFlyout(
+                                visible = isHiddenTrayOpen,
+                                isMouseVisible = preferences.isFloatingMouseVisible,
+                                isMouseLocked = preferences.isFloatingMouseLocked,
+                                telemetry = telemetry,
+                                onToggleMouseVisible = { viewModel.toggleFloatingMouseVisible() },
+                                onToggleMouseLocked = { viewModel.toggleFloatingMouseLocked() },
+                                onOpenPermissions = { viewModel.openAppWindow(DesktopAppType.PERMISSIONS_HUB) },
+                                onShutdownClick = { viewModel.openShutdownPrompt() },
+                                modifier = Modifier.align(Alignment.BottomEnd)
+                            )
+
+                            // Action Center Quick Settings Flyout
+                            ControlCenterOverlay(
+                                visible = isControlCenterOpen,
+                                preferences = preferences,
+                                telemetry = telemetry,
+                                isTrackpadVisible = preferences.isFloatingMouseVisible,
+                                onOrientationChange = { viewModel.setOrientationPreference(it) },
+                                onToggleNightLight = { viewModel.setNightLightEnabled(!preferences.nightLightEnabled) },
+                                onToggleTrackpad = { viewModel.toggleFloatingMouseVisible() },
+                                onToggleLockTask = {
+                                    if (activity != null) {
+                                        if (SystemLockController.isInLockTaskMode(context)) {
+                                            viewModel.openShutdownPrompt()
+                                        } else {
+                                            SystemLockController.startStrictLockTask(activity)
+                                            viewModel.refreshSystemState()
+                                        }
+                                    }
+                                },
+                                onOpenPermissionsHub = { viewModel.openAppWindow(DesktopAppType.PERMISSIONS_HUB) },
+                                onOpenSettings = { viewModel.openAppWindow(DesktopAppType.SETTINGS) },
+                                modifier = Modifier.align(Alignment.BottomEnd)
+                            )
+
+                            // Calendar & Date Flyout
+                            CalendarFlyoutOverlay(
+                                visible = isCalendarOpen,
+                                telemetry = telemetry,
+                                modifier = Modifier.align(Alignment.BottomEnd)
+                            )
+                    }
+
+                    // Exact 3-Zone Windows 11 Pro Taskbar
+                    DesktopTaskbar(
+                        windows = windows,
+                        focusedWindowId = focusedWindow?.id,
+                        telemetry = telemetry,
+                        isStartMenuOpen = isStartMenuOpen,
+                        isWidgetsOpen = isWidgetsOpen,
+                        isHiddenTrayOpen = isHiddenTrayOpen,
+                        isControlCenterOpen = isControlCenterOpen,
+                        isCalendarOpen = isCalendarOpen,
+                        isTaskViewOpen = isTaskViewOpen,
+                        onWidgetsClick = { viewModel.toggleWidgetsFlyout() },
+                        onStartClick = { viewModel.toggleStartMenu() },
+                        onTaskViewClick = { viewModel.toggleTaskView() },
+                        onQuickOpenApp = { viewModel.openAppWindow(it) },
+                        onWindowPillClick = { win ->
+                            if (win.id == focusedWindow?.id && !win.isMinimized) {
+                                viewModel.toggleMinimizeWindow(win.id)
+                            } else {
+                                viewModel.focusWindow(win.id)
+                            }
                         },
-                        onOpenPermissionsHub = { viewModel.openAppWindow(DesktopAppType.PERMISSIONS_HUB) },
-                        modifier = Modifier.align(Alignment.BottomEnd)
+                        onMinimizeAllClick = { viewModel.minimizeAllWindows() },
+                        onToggleHiddenTray = { viewModel.toggleHiddenTrayFlyout() },
+                        onToggleControlCenter = { viewModel.toggleControlCenter() },
+                        onToggleCalendar = { viewModel.toggleCalendarFlyout() }
                     )
                 }
 
-                if (preferences.trackpadSide == TrackpadSide.RIGHT) {
-                    SideTrackpadStrip(
-                        mouseController = viewModel.mouseController,
-                        side = TrackpadSide.RIGHT,
-                        sensitivity = preferences.trackpadSensitivity,
-                        isExpanded = isTrackpadVisible,
-                        onToggleExpanded = { viewModel.toggleTrackpadVisible() },
-                        onRightClickAction = { showDesktopContextMenu = true }
+                // Warm Eye-Care Night Light Tint
+                if (preferences.nightLightEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(NightLightAmber)
                     )
                 }
             }
+        }
 
-            // Glassmorphic Bottom Taskbar
-            DesktopTaskbar(
-                windows = windows,
-                focusedWindowId = focusedWindow?.id,
+        // Mandatory Lock Readiness Boot Gate (Default Home + Auto Screen Pinning)
+        if (shouldShowBootLockGate) {
+            BootLockGateOverlay(
                 telemetry = telemetry,
-                isStartMenuOpen = isStartMenuOpen,
-                isControlCenterOpen = isControlCenterOpen,
-                isTrackpadVisible = isTrackpadVisible,
-                onStartClick = { viewModel.toggleStartMenu() },
-                onQuickOpenApp = { viewModel.openAppWindow(it) },
-                onWindowPillClick = { win ->
-                    if (win.id == focusedWindow?.id && !win.isMinimized) {
-                        viewModel.toggleMinimizeWindow(win.id)
-                    } else {
-                        viewModel.focusWindow(win.id)
-                    }
-                },
-                onMinimizeAllClick = { viewModel.minimizeAllWindows() },
-                onToggleTrackpad = { viewModel.toggleTrackpadVisible() },
-                onToggleControlCenter = { viewModel.toggleControlCenter() },
+                onRequestDefaultLauncher = { requestDefaultLauncherAction() },
+                onOpenHomeSettingsFallback = { openHomeSettingsFallbackAction() },
+                onActivateScreenPinning = { activateScreenPinningAction() },
+                onOpenPinningSecuritySettings = { openPinningSecuritySettingsAction() },
+                onRefreshStatus = { viewModel.refreshSystemState() },
                 onShutdownClick = { viewModel.openShutdownPrompt() }
             )
         }
+
+        if (showDesktopNewFolderDialog) {
+            var folderName by remember { mutableStateOf("New Folder") }
+            AlertDialog(
+                onDismissRequest = { showDesktopNewFolderDialog = false },
+                title = { Text("Create New Folder") },
+                text = {
+                    OutlinedTextField(
+                        value = folderName,
+                        onValueChange = { folderName = it },
+                        singleLine = true,
+                        label = { Text("Folder Name") }
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        viewModel.createNewFolder(folderName)
+                        showDesktopNewFolderDialog = false
+                        viewModel.openAppWindow(DesktopAppType.FILE_EXPLORER)
+                    }) { Text("Create") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDesktopNewFolderDialog = false }) { Text("Cancel") }
+                }
+            )
+        }
+
+        // Inside-Only Lock Notice Dialog
+        InsideGuardNoticeDialog(
+            message = insideGuardNotice,
+            onOpenBrowser = {
+                viewModel.dismissInsideGuardNotice()
+                viewModel.openAppWindow(DesktopAppType.BROWSER)
+            },
+            onDismiss = { viewModel.dismissInsideGuardNotice() }
+        )
 
         // Shutdown Confirmation & Sequence Overlay
         ShutdownDialogAndOverlay(
             isDialogOpen = isShutdownDialogOpen,
             isShuttingDown = isShuttingDown,
+            isDefaultLauncher = telemetry.isDefaultLauncher,
             requiredPin = preferences.shutdownPin,
             onDismiss = { viewModel.dismissShutdownPrompt() },
-            onConfirmShutdown = {
+            onConfirmShutdown = { switchLauncher ->
                 viewModel.beginShutdownSequence {
-                    onRequestShutdownExit()
+                    onRequestShutdownExit(switchLauncher)
                 }
             }
         )

@@ -5,7 +5,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,30 +28,41 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.NightlightRound
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,18 +70,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
+import androidx.compose.ui.unit.sp
 import com.example.model.DesktopAppType
 import com.example.model.DesktopPreferencesState
+import com.example.model.DesktopWindow
 import com.example.model.InstalledAppInfo
 import com.example.model.OrientationPreference
+import com.example.model.RecentActivityItem
 import com.example.model.SystemTelemetry
-import com.example.model.TrackpadSide
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoolGray
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.EmeraldSuccess
@@ -80,6 +95,11 @@ import com.example.ui.theme.GlassElevated
 import com.example.ui.theme.IceWhite
 import com.example.ui.theme.ObsidianDeep
 import com.example.ui.theme.ShutdownRed
+import com.example.ui.theme.WinBlue
+import com.example.ui.theme.WinControlFill
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -87,34 +107,45 @@ fun StartMenuOverlay(
     visible: Boolean,
     installedApps: List<InstalledAppInfo>,
     pinnedPackages: Set<String>,
-    telemetry: SystemTelemetry,
+    recommendedItems: List<RecentActivityItem>,
+    userName: String,
     onDismiss: () -> Unit,
     onOpenBuiltInApp: (DesktopAppType) -> Unit,
+    onOpenRecommended: (RecentActivityItem) -> Unit,
     onLaunchInstalledApp: (String) -> Unit,
     onTogglePinApp: (String) -> Unit,
+    onLockPc: () -> Unit,
+    onRestartPc: () -> Unit,
     onShutdownClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + slideInVertically { it / 4 },
-        exit = fadeOut() + slideOutVertically { it / 4 },
+        enter = fadeIn() + slideInVertically { it / 5 },
+        exit = fadeOut() + slideOutVertically { it / 5 },
         modifier = modifier
     ) {
         var searchQuery by remember { mutableStateOf("") }
-        val builtInApps = remember {
+        var showAllAppsTab by remember { mutableStateOf(false) }
+        var showPowerMenu by remember { mutableStateOf(false) }
+
+        val pinnedBuiltIn = remember {
             listOf(
                 DesktopAppType.FILE_EXPLORER,
                 DesktopAppType.BROWSER,
-                DesktopAppType.APP_DRAWER,
+                DesktopAppType.RECYCLE_BIN,
+                DesktopAppType.TASK_MANAGER,
+                DesktopAppType.PAINT,
                 DesktopAppType.NOTEPAD,
-                DesktopAppType.SYSTEM_MONITOR,
-                DesktopAppType.PERMISSIONS_HUB,
-                DesktopAppType.CALCULATOR,
+                DesktopAppType.CAMERA,
                 DesktopAppType.TERMINAL,
-                DesktopAppType.SETTINGS
+                DesktopAppType.CALCULATOR,
+                DesktopAppType.SETTINGS,
+                DesktopAppType.PERMISSIONS_HUB,
+                DesktopAppType.APP_DRAWER
             )
         }
+
         val filteredApps = remember(installedApps, searchQuery) {
             if (searchQuery.isBlank()) installedApps
             else installedApps.filter {
@@ -124,211 +155,323 @@ fun StartMenuOverlay(
         }
 
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(8.dp),
             color = GlassElevated,
             modifier = Modifier
                 .padding(10.dp)
-                .widthIn(max = 520.dp)
+                .widthIn(max = 540.dp)
                 .fillMaxWidth()
-                .height(470.dp)
-                .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+                .height(430.dp)
+                .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
                 .testTag("start_menu_overlay")
         ) {
-            Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-                // Search Bar
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    singleLine = true,
-                    placeholder = { Text("Search installed apps & desktop tools...") },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.Search, contentDescription = null, tint = CyanAccent)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("start_menu_search")
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                    text = "DESKDROID SUITE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = CyanAccent
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 86.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(142.dp)
-                ) {
-                    items(builtInApps) { appType ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.White.copy(alpha = 0.05f))
-                                .clickable { onOpenBuiltInApp(appType) }
-                                .padding(8.dp)
-                                .testTag("start_builtin_${appType.name.lowercase()}")
-                        ) {
-                            Icon(
-                                imageVector = appIconForType(appType),
-                                contentDescription = appType.defaultTitle,
-                                tint = appColorForType(appType),
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = appType.defaultTitle.substringBefore(" —"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = IceWhite,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = GlassBorder)
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = "INSTALLED ANDROID APPS (${filteredApps.size})",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = CoolGray
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                LazyColumn(
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    items(filteredApps, key = { it.packageName }) { app ->
-                        val isPinned = app.packageName in pinnedPackages
+            Column(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.weight(1f).padding(16.dp)) {
+                    // Win11 Fluent Search Box (4dp corner + bottom accent border)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFF1F1F1F))
+                            .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .weight(1f)
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.White.copy(alpha = 0.04f))
-                                .clickable { onLaunchInstalledApp(app.packageName) }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .padding(horizontal = 10.dp)
                         ) {
-                            DrawableAppIcon(
-                                drawable = app.icon,
-                                contentDescription = app.label,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = app.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = IceWhite,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = app.packageName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = CoolGray,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(
-                                onClick = { onTogglePinApp(app.packageName) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PushPin,
-                                    contentDescription = if (isPinned) "Unpin" else "Pin to Desktop",
-                                    tint = if (isPinned) CyanAccent else CoolGray.copy(alpha = 0.5f),
-                                    modifier = Modifier.size(16.dp)
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search for apps, settings, and documents",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CoolGray
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = {
+                                        searchQuery = it
+                                        if (it.isNotBlank()) showAllAppsTab = true
+                                    },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(color = IceWhite),
+                                    cursorBrush = SolidColor(CyanAccent),
+                                    modifier = Modifier.fillMaxWidth().testTag("start_menu_search")
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Rounded.OpenInNew,
-                                contentDescription = "Open App",
-                                tint = CoolGray,
-                                modifier = Modifier.size(16.dp)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.5.dp)
+                                .background(CyanAccent)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (showAllAppsTab) "All apps (${filteredApps.size})" else "Pinned",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = IceWhite
+                        )
+                        Text(
+                            text = if (showAllAppsTab) "< Back" else "All apps >",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = IceWhite,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(WinControlFill)
+                                .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
+                                .clickable { showAllAppsTab = !showAllAppsTab }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (!showAllAppsTab) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 80.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth().weight(0.58f)
+                        ) {
+                            items(pinnedBuiltIn) { appType ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable { onOpenBuiltInApp(appType) }
+                                        .padding(5.dp)
+                                        .testTag("start_builtin_${appType.name.lowercase()}")
+                                ) {
+                                    Icon(
+                                        imageVector = appIconForType(appType),
+                                        contentDescription = appType.defaultTitle,
+                                        tint = appColorForType(appType),
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = appType.defaultTitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = IceWhite,
+                                        maxLines = 1,
+                                        textAlign = TextAlign.Center,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        HorizontalDivider(color = GlassBorder)
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Recommended", style = MaterialTheme.typography.titleSmall, color = IceWhite)
+                            Text(
+                                text = "More >",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CoolGray,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable { onOpenBuiltInApp(DesktopAppType.FILE_EXPLORER) }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth().weight(0.42f)
+                        ) {
+                            items(recommendedItems.take(4), key = { it.id }) { item ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(WinControlFill.copy(alpha = 0.55f))
+                                        .clickable { onOpenRecommended(item) }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = appIconForType(item.appType),
+                                        contentDescription = item.title,
+                                        tint = appColorForType(item.appType),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = IceWhite,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = item.subtitle,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                            color = CoolGray,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.fillMaxWidth().weight(1f)
+                        ) {
+                            items(filteredApps, key = { it.packageName }) { app ->
+                                val isPinned = app.packageName in pinnedPackages
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable { onLaunchInstalledApp(app.packageName) }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    DrawableAppIcon(
+                                        drawable = app.icon,
+                                        contentDescription = app.label,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = app.label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = IceWhite,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { onTogglePinApp(app.packageName) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PushPin,
+                                            contentDescription = "Pin",
+                                            tint = if (isPinned) CyanAccent else CoolGray.copy(alpha = 0.4f),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider(color = GlassBorder)
-                Spacer(modifier = Modifier.height(8.dp))
 
-                // Footer with User & Prominent Shutdown Button
+                // Win11 Start Footer
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF1F1F1F))
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_deskdroid_logo),
-                            contentDescription = null,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable(onClick = onLockPc)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = telemetry.deviceModel.ifBlank { "DeskDroid PC" },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = IceWhite,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = if (telemetry.isDefaultLauncher) "Default Launcher Active" else "App Mode",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (telemetry.isDefaultLauncher) EmeraldSuccess else CoolGray
-                            )
+                                .background(WinBlue)
+                        ) {
+                            Icon(Icons.Rounded.Person, contentDescription = null, tint = IceWhite, modifier = Modifier.size(17.dp))
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(userName, style = MaterialTheme.typography.bodySmall, color = IceWhite)
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         IconButton(
                             onClick = {
                                 onDismiss()
                                 onOpenBuiltInApp(DesktopAppType.SETTINGS)
-                            }
+                            },
+                            modifier = Modifier.size(34.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Desktop Settings",
-                                tint = IceWhite
-                            )
+                            Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = IceWhite, modifier = Modifier.size(17.dp))
                         }
 
-                        Button(
-                            onClick = onShutdownClick,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ShutdownRed,
-                                contentColor = IceWhite
-                            ),
-                            modifier = Modifier.testTag("start_menu_shutdown_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PowerSettingsNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Shut Down")
+                        Box {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(WinControlFill)
+                                    .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
+                                    .clickable { showPowerMenu = true }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("start_menu_shutdown_button")
+                            ) {
+                                Icon(Icons.Rounded.PowerSettingsNew, contentDescription = "Power", tint = ShutdownRed, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Power", style = MaterialTheme.typography.bodySmall, color = IceWhite)
+                            }
+                            DropdownMenu(
+                                expanded = showPowerMenu,
+                                onDismissRequest = { showPowerMenu = false },
+                                modifier = Modifier.background(GlassElevated)
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Lock") },
+                                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                                    onClick = {
+                                        showPowerMenu = false
+                                        onLockPc()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Restart") },
+                                    leadingIcon = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
+                                    onClick = {
+                                        showPowerMenu = false
+                                        onRestartPc()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Shut down", color = ShutdownRed) },
+                                    leadingIcon = { Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, tint = ShutdownRed) },
+                                    onClick = {
+                                        showPowerMenu = false
+                                        onShutdownClick()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -342,170 +485,325 @@ fun ControlCenterOverlay(
     visible: Boolean,
     preferences: DesktopPreferencesState,
     telemetry: SystemTelemetry,
+    isTrackpadVisible: Boolean,
     onOrientationChange: (OrientationPreference) -> Unit,
-    onTrackpadSideChange: (TrackpadSide) -> Unit,
-    onSensitivityChange: (Float) -> Unit,
+    onToggleNightLight: () -> Unit,
+    onToggleTrackpad: () -> Unit,
     onToggleLockTask: () -> Unit,
     onOpenPermissionsHub: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + slideInVertically { it / 4 },
-        exit = fadeOut() + slideOutVertically { it / 4 },
+        enter = fadeIn() + slideInVertically { it / 5 },
+        exit = fadeOut() + slideOutVertically { it / 5 },
         modifier = modifier
     ) {
+        var fakeBrightness by remember { mutableFloatStateOf(0.85f) }
+        var fakeVolume by remember { mutableFloatStateOf(0.7f) }
+
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(8.dp),
             color = GlassElevated,
             modifier = Modifier
                 .padding(10.dp)
-                .widthIn(max = 360.dp)
+                .widthIn(max = 340.dp)
                 .fillMaxWidth()
-                .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+                .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
                 .testTag("control_center_overlay")
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(14.dp)
             ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    QuickTileButton(
+                        icon = Icons.Rounded.Wifi,
+                        label = telemetry.networkLabel,
+                        isActive = telemetry.isWifiConnected,
+                        onClick = {},
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickTileButton(
+                        icon = Icons.Rounded.ScreenRotation,
+                        label = preferences.orientationPreference.label,
+                        isActive = preferences.orientationPreference == OrientationPreference.LANDSCAPE,
+                        onClick = {
+                            val next = when (preferences.orientationPreference) {
+                                OrientationPreference.LANDSCAPE -> OrientationPreference.PORTRAIT
+                                OrientationPreference.PORTRAIT -> OrientationPreference.AUTO
+                                OrientationPreference.AUTO -> OrientationPreference.LANDSCAPE
+                            }
+                            onOrientationChange(next)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickTileButton(
+                        icon = Icons.Rounded.NightlightRound,
+                        label = "Night light",
+                        isActive = preferences.nightLightEnabled,
+                        onClick = onToggleNightLight,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    QuickTileButton(
+                        icon = Icons.Rounded.Mouse,
+                        label = "PC Mouse",
+                        isActive = isTrackpadVisible,
+                        onClick = onToggleTrackpad,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickTileButton(
+                        icon = Icons.Rounded.Lock,
+                        label = if (telemetry.isInLockTaskMode) "Pin Locked" else "Lock Screen",
+                        isActive = telemetry.isInLockTaskMode,
+                        onClick = onToggleLockTask,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickTileButton(
+                        icon = Icons.Rounded.Security,
+                        label = "Permissions",
+                        isActive = telemetry.isDefaultLauncher,
+                        onClick = onOpenPermissionsHub,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Brightness6, contentDescription = null, tint = IceWhite, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Slider(
+                        value = fakeBrightness,
+                        onValueChange = { fakeBrightness = it },
+                        colors = SliderDefaults.colors(thumbColor = CyanAccent, activeTrackColor = CyanAccent),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = IceWhite, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Slider(
+                        value = fakeVolume,
+                        onValueChange = { fakeVolume = it },
+                        colors = SliderDefaults.colors(thumbColor = CyanAccent, activeTrackColor = CyanAccent),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                HorizontalDivider(color = GlassBorder)
+
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Quick Control Center",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = IceWhite
-                    )
-                    Text(
-                        text = telemetry.ipAddress,
+                        text = "${telemetry.batteryPercent}% • ${telemetry.ipAddress}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = CyanAccent
-                    )
-                }
-
-                // Orientation Switcher
-                Column {
-                    Text(
-                        text = "Display Orientation",
-                        style = MaterialTheme.typography.bodySmall,
                         color = CoolGray
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OrientationPreference.entries.forEach { opt ->
-                            FilterChip(
-                                selected = preferences.orientationPreference == opt,
-                                onClick = { onOrientationChange(opt) },
-                                label = {
-                                    Text(
-                                        text = when (opt) {
-                                            OrientationPreference.AUTO -> "Auto"
-                                            OrientationPreference.LANDSCAPE -> "Landscape"
-                                            OrientationPreference.PORTRAIT -> "Portrait"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
+                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = IceWhite, modifier = Modifier.size(17.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickTileButton(
+    icon: ImageVector,
+    label: String,
+    isActive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val fg = if (isActive) Color.Black else IceWhite
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (isActive) CyanAccent else WinControlFill)
+            .border(1.dp, if (isActive) CyanAccent else GlassBorder, RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun CalendarFlyoutOverlay(
+    visible: Boolean,
+    telemetry: SystemTelemetry,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + slideInVertically { it / 5 },
+        exit = fadeOut() + slideOutVertically { it / 5 },
+        modifier = modifier
+    ) {
+        val cal = remember { Calendar.getInstance() }
+        val today = cal.get(Calendar.DAY_OF_MONTH)
+        val monthTitle = remember { SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date()) }
+        val fullDate = remember { SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date()) }
+        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = GlassElevated,
+            modifier = Modifier
+                .padding(10.dp)
+                .width(300.dp)
+                .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(14.dp)
+            ) {
+                Text(fullDate, style = MaterialTheme.typography.titleSmall, color = IceWhite)
+                HorizontalDivider(color = GlassBorder)
+                Text(monthTitle, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = CyanAccent)
+
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    listOf("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa").forEach { d ->
+                        Text(
+                            text = d,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CoolGray,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.width(30.dp)
+                        )
+                    }
+                }
+
+                val dayNums = (1..daysInMonth).toList()
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(7),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.height(170.dp)
+                ) {
+                    items(dayNums) { d ->
+                        val isToday = d == today
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(if (isToday) CyanAccent else Color.Transparent)
+                        ) {
+                            Text(
+                                text = d.toString(),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isToday) Color.Black else IceWhite
                             )
                         }
                     }
                 }
 
-                // Trackpad Side & Speed
-                Column {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Side Mouse Pad", style = MaterialTheme.typography.bodySmall, color = CoolGray)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TrackpadSide.entries.forEach { side ->
-                                FilterChip(
-                                    selected = preferences.trackpadSide == side,
-                                    onClick = { onTrackpadSideChange(side) },
-                                    label = { Text(side.label, style = MaterialTheme.typography.bodySmall) }
+                HorizontalDivider(color = GlassBorder)
+                Text(
+                    text = "System Healthy • ${telemetry.androidVersion}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EmeraldSuccess
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TaskViewOverlay(
+    visible: Boolean,
+    windows: List<DesktopWindow>,
+    onFocusWindow: (String) -> Unit,
+    onCloseWindow: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!visible) return
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xC8101010))
+            .clickable(onClick = onDismiss)
+            .padding(24.dp)
+            .testTag("task_view_overlay")
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Text("Desktop Task View", style = MaterialTheme.typography.headlineSmall, color = IceWhite)
+            Spacer(modifier = Modifier.height(12.dp))
+            if (windows.isEmpty()) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Text("No open windows", style = MaterialTheme.typography.bodyMedium, color = CoolGray)
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 180.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(windows, key = { it.id }) { win ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = GlassElevated,
+                            modifier = Modifier
+                                .height(114.dp)
+                                .border(1.dp, GlassBorder, RoundedCornerShape(6.dp))
+                                .clickable { onFocusWindow(win.id) }
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.padding(12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Icon(
+                                            imageVector = appIconForType(win.appType),
+                                            contentDescription = null,
+                                            tint = appColorForType(win.appType),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = win.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = IceWhite,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(onClick = { onCloseWindow(win.id) }, modifier = Modifier.size(24.dp)) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = CoolGray, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                                Text(
+                                    text = if (win.isMinimized) "Minimized" else win.snapMode.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CyanAccent
                                 )
                             }
                         }
                     }
-                    Text(
-                        text = String.format(Locale.US, "Mouse Sensitivity: %.1fx", preferences.trackpadSensitivity),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CoolGray
-                    )
-                    Slider(
-                        value = preferences.trackpadSensitivity,
-                        onValueChange = onSensitivityChange,
-                        valueRange = 0.8f..3.0f
-                    )
-                }
-
-                // Strict Lock Task Toggle
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.05f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = if (telemetry.isInLockTaskMode) EmeraldSuccess else CyanAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text("Strict Screen Pinning Lock", style = MaterialTheme.typography.titleSmall, color = IceWhite)
-                            Text(
-                                text = if (telemetry.isInLockTaskMode) "Active (Only Shutdown exits)" else "Tap to lock navigation bar",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = CoolGray
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = telemetry.isInLockTaskMode,
-                        onCheckedChange = { onToggleLockTask() }
-                    )
-                }
-
-                // RAM Gauge
-                val ramRatio = if (telemetry.ramTotalMb > 0) {
-                    (telemetry.ramUsedMb.toFloat() / telemetry.ramTotalMb.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-                Column {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Memory (RAM)", style = MaterialTheme.typography.bodySmall, color = CoolGray)
-                        Text(
-                            "${telemetry.ramUsedMb} / ${telemetry.ramTotalMb} MB",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = IceWhite
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { ramRatio },
-                        color = CyanAccent,
-                        trackColor = Color.White.copy(alpha = 0.1f),
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onOpenPermissionsHub,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Open All Permissions & Kiosk Setup")
                 }
             }
         }
@@ -516,9 +814,10 @@ fun ControlCenterOverlay(
 fun ShutdownDialogAndOverlay(
     isDialogOpen: Boolean,
     isShuttingDown: Boolean,
+    isDefaultLauncher: Boolean,
     requiredPin: String,
     onDismiss: () -> Unit,
-    onConfirmShutdown: () -> Unit
+    onConfirmShutdown: (switchLauncher: Boolean) -> Unit
 ) {
     if (isDialogOpen) {
         var enteredPin by remember { mutableStateOf("") }
@@ -528,52 +827,45 @@ fun ShutdownDialogAndOverlay(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xB305080F))
+                .background(Color(0xB3080808))
                 .clickable(enabled = true) {}
                 .testTag("shutdown_dialog")
         ) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = GlassElevated,
                 modifier = Modifier
                     .padding(24.dp)
-                    .widthIn(max = 380.dp)
+                    .widthIn(max = 400.dp)
                     .fillMaxWidth()
-                    .border(1.dp, ShutdownRed.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                    .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(22.dp)
+                    modifier = Modifier.padding(20.dp)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(ShutdownRed.copy(alpha = 0.18f))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PowerSettingsNew,
-                            contentDescription = null,
-                            tint = ShutdownRed,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "Shut Down DeskDroid OS?",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = IceWhite
+                    Icon(
+                        imageVector = Icons.Rounded.PowerSettingsNew,
+                        contentDescription = null,
+                        tint = ShutdownRed,
+                        modifier = Modifier.size(34.dp)
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Shut down DeskDroid OS?", style = MaterialTheme.typography.headlineSmall, color = IceWhite)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "This will release the strict desktop lock and exit DeskDroid OS.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = CoolGray
+                        text = if (isDefaultLauncher) {
+                            "Releases Screen Pinning lock and switches back to your standard Android Home Launcher."
+                        } else {
+                            "Releases desktop lock and exits DeskDroid OS."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CoolGray,
+                        textAlign = TextAlign.Center
                     )
 
                     if (requiredPin.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         OutlinedTextField(
                             value = enteredPin,
                             onValueChange = {
@@ -582,43 +874,57 @@ fun ShutdownDialogAndOverlay(
                             },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
-                            label = { Text("Enter Shutdown PIN") },
+                            label = { Text("Shutdown PIN") },
                             isError = pinError,
-                            supportingText = if (pinError) {
-                                { Text("Incorrect PIN", color = ShutdownRed) }
-                            } else null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("shutdown_pin_input")
+                            modifier = Modifier.fillMaxWidth().testTag("shutdown_pin_input")
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.weight(1f).testTag("shutdown_cancel_button")
-                        ) {
-                            Text("Cancel")
-                        }
-                        Button(
-                            onClick = {
-                                if (requiredPin.isEmpty() || enteredPin == requiredPin) {
-                                    onConfirmShutdown()
-                                } else {
-                                    pinError = true
+                    Spacer(modifier = Modifier.height(16.dp))
+                    if (isDefaultLauncher) {
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(ShutdownRed)
+                                .clickable {
+                                    if (requiredPin.isEmpty() || enteredPin == requiredPin) onConfirmShutdown(true)
+                                    else pinError = true
                                 }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ShutdownRed,
-                                contentColor = IceWhite
-                            ),
-                            modifier = Modifier.weight(1f).testTag("shutdown_confirm_button")
+                                .testTag("shutdown_switch_home_button")
                         ) {
-                            Text("Shut Down")
+                            Text("Shut Down & Switch Home", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = IceWhite)
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Win11FluentButton(
+                            text = "Cancel",
+                            isPrimary = false,
+                            onClick = onDismiss,
+                            testTag = "shutdown_cancel_button",
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (isDefaultLauncher) WinControlFill else ShutdownRed)
+                                .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
+                                .clickable {
+                                    if (requiredPin.isEmpty() || enteredPin == requiredPin) onConfirmShutdown(false)
+                                    else pinError = true
+                                }
+                                .testTag("shutdown_confirm_button")
+                        ) {
+                            Text("Shut Down", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = IceWhite)
                         }
                     }
                 }
@@ -637,12 +943,249 @@ fun ShutdownDialogAndOverlay(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(color = CyanAccent)
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Shutting down DeskDroid OS...",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = IceWhite
-                )
+                Text("Shutting down...", style = MaterialTheme.typography.titleMedium, color = IceWhite)
             }
         }
+    }
+}
+
+@Composable
+fun InsideGuardNoticeDialog(
+    message: String?,
+    onOpenBrowser: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (message.isNullOrBlank()) return
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99080808))
+            .clickable(onClick = onDismiss)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = GlassElevated,
+            modifier = Modifier
+                .padding(24.dp)
+                .widthIn(max = 380.dp)
+                .fillMaxWidth()
+                .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = CyanAccent)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Windows Inside-Only Guard", style = MaterialTheme.typography.titleMedium, color = IceWhite)
+                }
+                Text(message, style = MaterialTheme.typography.bodySmall, color = CoolGray)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Win11FluentButton(
+                        text = "Open Edge",
+                        isPrimary = false,
+                        onClick = onOpenBrowser,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Win11FluentButton(
+                        text = "OK",
+                        isPrimary = true,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WidgetsFlyoutOverlay(
+    visible: Boolean,
+    telemetry: SystemTelemetry,
+    onOpenTaskManager: () -> Unit,
+    onOpenBrowser: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + slideInVertically { it / 5 },
+        exit = fadeOut() + slideOutVertically { it / 5 },
+        modifier = modifier
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = GlassElevated,
+            modifier = Modifier
+                .padding(10.dp)
+                .widthIn(max = 360.dp)
+                .fillMaxWidth()
+                .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
+                .testTag("widgets_flyout_overlay")
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(14.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = AmberWarning, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Windows 11 Widgets", style = MaterialTheme.typography.titleSmall, color = IceWhite)
+                    }
+                    Text(
+                        text = SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date()),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CoolGray
+                    )
+                }
+
+                HorizontalDivider(color = GlassBorder)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(WinControlFill)
+                            .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
+                            .clickable(onClick = onOpenTaskManager)
+                            .padding(10.dp)
+                    ) {
+                        Text("Processor", style = MaterialTheme.typography.labelSmall, color = CoolGray)
+                        Text("${telemetry.cpuPercent.toInt()}%", style = MaterialTheme.typography.titleMedium, color = CyanAccent)
+                        Text("RAM ${telemetry.ramUsedMb} MB", style = MaterialTheme.typography.labelSmall, color = IceWhite)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(WinControlFill)
+                            .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
+                            .clickable(onClick = onOpenSettings)
+                            .padding(10.dp)
+                    ) {
+                        Text("Power & Net", style = MaterialTheme.typography.labelSmall, color = CoolGray)
+                        Text("${telemetry.batteryPercent}%", style = MaterialTheme.typography.titleMedium, color = EmeraldSuccess)
+                        Text(telemetry.networkLabel, style = MaterialTheme.typography.labelSmall, color = IceWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(WinControlFill)
+                        .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
+                        .clickable(onClick = onOpenBrowser)
+                        .padding(10.dp)
+                ) {
+                    Icon(Icons.Rounded.Storage, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Local Disk & Cloud", style = MaterialTheme.typography.bodySmall, color = IceWhite)
+                        Text(
+                            text = String.format(Locale.US, "%.1f GB used of %.1f GB • Open Edge", telemetry.storageUsedGb, telemetry.storageTotalGb),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CoolGray
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HiddenTrayFlyout(
+    visible: Boolean,
+    isMouseVisible: Boolean,
+    isMouseLocked: Boolean,
+    telemetry: SystemTelemetry,
+    onToggleMouseVisible: () -> Unit,
+    onToggleMouseLocked: () -> Unit,
+    onOpenPermissions: () -> Unit,
+    onShutdownClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + slideInVertically { it / 5 },
+        exit = fadeOut() + slideOutVertically { it / 5 },
+        modifier = modifier
+    ) {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = GlassElevated,
+            modifier = Modifier
+                .padding(10.dp)
+                .width(196.dp)
+                .border(1.dp, GlassBorder, RoundedCornerShape(6.dp))
+                .testTag("hidden_tray_flyout")
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(10.dp)) {
+                Text("System Tray", style = MaterialTheme.typography.labelSmall, color = CoolGray)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    TrayIconChip(
+                        icon = Icons.Rounded.Mouse,
+                        label = if (isMouseVisible) "Mouse" else "Hidden",
+                        active = isMouseVisible,
+                        onClick = onToggleMouseVisible,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TrayIconChip(
+                        icon = if (isMouseLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                        label = if (isMouseLocked) "Locked" else "Unlocked",
+                        active = isMouseLocked,
+                        onClick = onToggleMouseLocked,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    TrayIconChip(
+                        icon = Icons.Rounded.Security,
+                        label = if (telemetry.isInLockTaskMode) "Secured" else "Security",
+                        active = telemetry.isInLockTaskMode,
+                        onClick = onOpenPermissions,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TrayIconChip(
+                        icon = Icons.Rounded.PowerSettingsNew,
+                        label = "Shut down",
+                        active = false,
+                        tintOverride = ShutdownRed,
+                        onClick = onShutdownClick,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrayIconChip(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    tintOverride: Color? = null,
+    modifier: Modifier = Modifier
+) {
+    val fg = tintOverride ?: if (active) Color.Black else IceWhite
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (active && tintOverride == null) CyanAccent else WinControlFill)
+            .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 7.dp, horizontal = 4.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = fg, maxLines = 1)
     }
 }

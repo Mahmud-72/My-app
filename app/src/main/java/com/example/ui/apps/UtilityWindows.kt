@@ -24,11 +24,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,13 +48,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.TerminalLine
-import com.example.ui.theme.AmberWarning
+import com.example.ui.components.Win11FluentButton
+import com.example.ui.components.Win11PivotTab
 import com.example.ui.theme.CoolGray
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.EmeraldSuccess
@@ -61,7 +64,11 @@ import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.IceWhite
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.ObsidianDeep
+import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ShutdownRed
+import com.example.ui.theme.WinControlAlt
+import com.example.ui.theme.WinControlFill
+import com.example.ui.theme.WinSubtleFill
 
 @Composable
 fun NotepadWindow(
@@ -73,45 +80,65 @@ fun NotepadWindow(
 ) {
     var showSaveAsDialog by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianSurface)
+    ) {
+        // Win11 Notepad Top Tab + Menu Strip
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF1C1C1C))
+                .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-            Text(
-                text = if (currentFilePath.isBlank()) "Untitled Note" else currentFilePath.substringAfterLast('/'),
-                style = MaterialTheme.typography.labelMedium,
-                color = CyanAccent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(onClick = onNewNote, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Rounded.Add, contentDescription = "New Note", tint = IceWhite, modifier = Modifier.size(18.dp))
-                }
-                IconButton(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(WinSubtleFill)
+                    .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (currentFilePath.isBlank()) "Untitled.txt" else currentFilePath.substringAfterLast('/'),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = IceWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Win11FluentButton(
+                    text = "New",
+                    isPrimary = false,
+                    icon = Icons.Rounded.Add,
+                    onClick = onNewNote
+                )
+                Win11FluentButton(
+                    text = "Save",
+                    isPrimary = true,
+                    icon = Icons.Rounded.Save,
                     onClick = {
                         if (currentFilePath.isBlank()) showSaveAsDialog = true else onSave(null)
                     },
-                    modifier = Modifier.size(34.dp).testTag("notepad_save_button")
-                ) {
-                    Icon(Icons.Rounded.Save, contentDescription = "Save Note", tint = EmeraldSuccess, modifier = Modifier.size(18.dp))
-                }
+                    testTag = "notepad_save_button"
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        HorizontalDivider(color = GlassBorder)
 
+        // Win11 Dark Notepad Text Surface (#272727)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(ObsidianDeep)
-                .border(1.dp, GlassBorder, RoundedCornerShape(10.dp))
-                .padding(12.dp)
+                .background(WinSubtleFill)
+                .padding(14.dp)
         ) {
             BasicTextField(
                 value = text,
@@ -126,25 +153,40 @@ fun NotepadWindow(
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "Lines: ${text.lines().size}  |  Chars: ${text.length}",
-            style = MaterialTheme.typography.labelSmall,
-            color = CoolGray
-        )
+        HorizontalDivider(color = GlassBorder)
+
+        // Win11 Notepad Status Footer
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF1C1C1C))
+                .padding(horizontal = 12.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = "Ln ${text.lines().size}, Col ${text.substringAfterLast('\n').length + 1}   |   ${text.length} chars",
+                style = MaterialTheme.typography.labelSmall,
+                color = CoolGray
+            )
+            Text(
+                text = "Windows (CRLF)   •   UTF-8",
+                style = MaterialTheme.typography.labelSmall,
+                color = CoolGray
+            )
+        }
     }
 
     if (showSaveAsDialog) {
-        var fileName by remember { mutableStateOf("my_note.txt") }
+        var fileName by remember { mutableStateOf("Document.txt") }
         AlertDialog(
             onDismissRequest = { showSaveAsDialog = false },
-            title = { Text("Save Note As") },
+            title = { Text("Save As") },
             text = {
                 OutlinedTextField(
                     value = fileName,
                     onValueChange = { fileName = it },
                     singleLine = true,
-                    label = { Text("Filename") }
+                    label = { Text("File name") }
                 )
             },
             confirmButton = {
@@ -173,10 +215,12 @@ fun CalculatorWindow() {
 
     fun onKey(key: String) {
         when (key) {
-            "C" -> {
+            "C", "CE" -> {
                 display = "0"
-                pendingOp = null
-                storedValue = 0.0
+                if (key == "C") {
+                    pendingOp = null
+                    storedValue = 0.0
+                }
                 resetOnNextDigit = false
             }
             "⌫" -> {
@@ -196,7 +240,7 @@ fun CalculatorWindow() {
                     "÷" -> if (rhs == 0.0) Double.NaN else storedValue / rhs
                     else -> rhs
                 }
-                display = if (res.isNaN()) "Error" else formatResult(res)
+                display = if (res.isNaN()) "Cannot divide by zero" else formatResult(res)
                 pendingOp = null
                 resetOnNextDigit = true
             }
@@ -209,12 +253,12 @@ fun CalculatorWindow() {
                 }
             }
             "±" -> {
-                if (display != "0" && display != "Error") {
+                if (display != "0" && !display.startsWith("Cannot")) {
                     display = if (display.startsWith("-")) display.drop(1) else "-$display"
                 }
             }
             else -> {
-                if (resetOnNextDigit || display == "0" || display == "Error") {
+                if (resetOnNextDigit || display == "0" || display.startsWith("Cannot")) {
                     display = key
                     resetOnNextDigit = false
                 } else {
@@ -225,82 +269,92 @@ fun CalculatorWindow() {
     }
 
     val rows = listOf(
-        listOf("C", "⌫", "±", "÷"),
+        listOf("CE", "C", "⌫", "÷"),
         listOf("7", "8", "9", "×"),
         listOf("4", "5", "6", "-"),
         listOf("1", "2", "3", "+"),
-        listOf("0", ".", "=")
+        listOf("±", "0", ".", "=")
     )
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize().padding(12.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianSurface)
+            .padding(10.dp)
     ) {
+        // Win11 Standard Header
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+        ) {
+            Icon(Icons.Rounded.Menu, contentDescription = null, tint = IceWhite, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Standard", style = MaterialTheme.typography.titleMedium, color = IceWhite)
+        }
+
+        // Win11 Display Panel
         Box(
             contentAlignment = Alignment.BottomEnd,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(82.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(ObsidianDeep)
-                .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
-                .padding(14.dp)
+                .height(78.dp)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
             Column(horizontalAlignment = Alignment.End) {
                 if (pendingOp != null) {
                     Text(
                         text = "${formatResult(storedValue)} $pendingOp",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CyanAccent
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CoolGray
                     )
                 }
                 Text(
                     text = display,
-                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMonoFamily),
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = if (display.length > 12) 22.sp else 32.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
                     color = IceWhite,
                     maxLines = 1
                 )
             }
         }
 
+        // Win11 Standard 4x5 Fluent Keypad (#323232 ops, #3B3B3B digits, #4CC2FF =)
         Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier.fillMaxWidth().weight(1f)
         ) {
             rows.forEach { row ->
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.fillMaxWidth().weight(1f)
                 ) {
                     row.forEach { label ->
-                        val isOp = label in setOf("÷", "×", "-", "+", "=")
-                        val isClear = label == "C"
-                        val weightVal = if (label == "0") 2f else 1f
+                        val isEquals = label == "="
+                        val isFuncOrOp = label in setOf("CE", "C", "⌫", "÷", "×", "-", "+")
+                        val bg = when {
+                            isEquals -> CyanAccent
+                            isFuncOrOp -> Color(0xFF323232)
+                            else -> WinControlAlt
+                        }
+                        val fg = if (isEquals) Color.Black else IceWhite
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .weight(weightVal)
+                                .weight(1f)
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    when {
-                                        label == "=" -> CyanAccent
-                                        isOp -> CyanAccent.copy(alpha = 0.18f)
-                                        isClear -> ShutdownRed.copy(alpha = 0.2f)
-                                        else -> Color.White.copy(alpha = 0.07f)
-                                    }
-                                )
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(bg)
+                                .border(0.5.dp, GlassBorder, RoundedCornerShape(4.dp))
                                 .clickable { onKey(label) }
                         ) {
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = when {
-                                    label == "=" -> ObsidianDeep
-                                    isOp -> CyanAccent
-                                    isClear -> ShutdownRed
-                                    else -> IceWhite
-                                },
+                                fontWeight = if (isEquals) FontWeight.Bold else FontWeight.Medium,
+                                color = fg,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -322,28 +376,30 @@ fun TerminalWindow(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianDeep)
-            .padding(10.dp)
     ) {
+        // Fluent Quick-Command Strip (replaces mobile FilterChips)
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .background(Color(0xFF1A1A1A))
                 .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            listOf("help", "ls", "free", "df", "battery", "ip", "apps", "shutdown").forEach { quick ->
-                FilterChip(
+            listOf("help", "dir", "systeminfo", "tasklist", "ipconfig", "apps", "cls", "shutdown").forEach { quick ->
+                Win11PivotTab(
                     selected = false,
-                    onClick = { onExecuteCommand(quick) },
-                    label = { Text(quick, style = MaterialTheme.typography.labelSmall) }
+                    label = quick,
+                    onClick = { onExecuteCommand(quick) }
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        HorizontalDivider(color = GlassBorder)
 
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(3.dp),
-            modifier = Modifier.fillMaxWidth().weight(1f)
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(10.dp)
         ) {
             items(lines) { line ->
                 Text(
@@ -352,30 +408,27 @@ fun TerminalWindow(
                     color = when {
                         line.isError -> ShutdownRed
                         line.isCommand -> CyanAccent
-                        else -> EmeraldSuccess.copy(alpha = 0.9f)
+                        else -> Color(0xFFCCCCCC)
                     }
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color.White.copy(alpha = 0.06f))
-                .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
-                .padding(horizontal = 10.dp, vertical = 4.dp)
+                .background(Color(0xFF161616))
+                .border(1.dp, GlassBorder)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
-            Text("$ ", style = MaterialTheme.typography.labelMedium, color = AmberWarning)
+            Text("C:\\> ", style = MaterialTheme.typography.labelMedium, color = EmeraldSuccess)
             BasicTextField(
                 value = input,
                 onValueChange = { input = it },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.labelMedium.copy(color = IceWhite),
-                cursorBrush = SolidColor(CyanAccent),
+                cursorBrush = SolidColor(IceWhite),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(
                     onSend = {
