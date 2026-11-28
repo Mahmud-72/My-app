@@ -14,9 +14,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PermMedia
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
@@ -39,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -48,6 +53,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.DesktopAppType
+import com.example.model.MouseCursorShape
 import com.example.system.VirtualMouseController
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CyanAccent
@@ -69,8 +75,12 @@ fun appIconForType(type: DesktopAppType): ImageVector = when (type) {
     DesktopAppType.SYSTEM_MONITOR -> Icons.Rounded.Memory
     DesktopAppType.PERMISSIONS_HUB -> Icons.Rounded.Security
     DesktopAppType.MEDIA_VIEWER -> Icons.Rounded.PermMedia
+    DesktopAppType.GALLERY -> Icons.Rounded.PhotoLibrary
     DesktopAppType.CAMERA -> Icons.Rounded.PhotoCamera
     DesktopAppType.CALCULATOR -> Icons.Rounded.Calculate
+    DesktopAppType.CLOCK -> Icons.Rounded.AccessTime
+    DesktopAppType.CALENDAR -> Icons.Rounded.CalendarMonth
+    DesktopAppType.CLIPBOARD -> Icons.Rounded.ContentPaste
     DesktopAppType.TERMINAL -> Icons.Rounded.Terminal
     DesktopAppType.SETTINGS -> Icons.Rounded.Settings
 }
@@ -86,8 +96,12 @@ fun appColorForType(type: DesktopAppType): Color = when (type) {
     DesktopAppType.SYSTEM_MONITOR -> EmeraldSuccess
     DesktopAppType.PERMISSIONS_HUB -> Color(0xFFFB923C)
     DesktopAppType.MEDIA_VIEWER -> Color(0xFFA78BFA)
+    DesktopAppType.GALLERY -> Color(0xFF38BDF8)
     DesktopAppType.CAMERA -> Color(0xFFFB7185)
     DesktopAppType.CALCULATOR -> Color(0xFF2DD4BF)
+    DesktopAppType.CLOCK -> Color(0xFFFBBF24)
+    DesktopAppType.CALENDAR -> Color(0xFF60CDFF)
+    DesktopAppType.CLIPBOARD -> Color(0xFF34D399)
     DesktopAppType.TERMINAL -> Color(0xFFCBD5E1)
     DesktopAppType.SETTINGS -> Color(0xFF60CDFF)
 }
@@ -202,58 +216,149 @@ fun MouseCursorOverlay(
 ) {
     if (!mouseController.isCursorVisible) return
 
-    val pos = mouseController.cursorPosition
     val clickTime = mouseController.lastClickTimestamp
+    val shape = mouseController.cursorShape
+    val isAutoScrolling = mouseController.isAutoScrollMode
     val rippleAnim = remember { Animatable(0f) }
 
     LaunchedEffect(clickTime) {
         if (clickTime > 0L) {
             rippleAnim.snapTo(0f)
-            rippleAnim.animateTo(1f, animationSpec = tween(durationMillis = 260))
+            rippleAnim.animateTo(1f, animationSpec = tween(durationMillis = 220))
         }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
+        if (isAutoScrolling) {
+            val anchor = mouseController.autoScrollAnchor
+            Canvas(
+                modifier = Modifier
+                    .offset { IntOffset(anchor.x.roundToInt(), anchor.y.roundToInt()) }
+                    .size(26.dp)
+            ) {
+                val r = size.minDimension * 0.44f
+                val c = Offset(r, r)
+                drawCircle(Color(0xD814161A), radius = r, center = c)
+                drawCircle(CyanAccent, radius = r, center = c, style = Stroke(1.6.dp.toPx()))
+                drawCircle(Color.White, radius = 2.dp.toPx(), center = c)
+                drawLine(CyanAccent, Offset(c.x, c.y - r * 0.65f), Offset(c.x, c.y - 3f), 1.6.dp.toPx(), StrokeCap.Round)
+                drawLine(CyanAccent, Offset(c.x, c.y + 3f), Offset(c.x, c.y + r * 0.65f), 1.6.dp.toPx(), StrokeCap.Round)
+            }
+        }
+
         if (clickTime > 0L && rippleAnim.value < 0.99f) {
-            val clickPos = mouseController.lastClickPosition
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val radius = 6.dp.toPx() + 18.dp.toPx() * rippleAnim.value
+                val clickPos = mouseController.lastClickPosition
+                val radius = 5.dp.toPx() + 15.dp.toPx() * rippleAnim.value
                 drawCircle(
-                    color = CyanAccent.copy(alpha = (1f - rippleAnim.value) * 0.7f),
+                    color = CyanAccent.copy(alpha = (1f - rippleAnim.value) * 0.65f),
                     radius = radius,
                     center = clickPos,
-                    style = Stroke(width = 1.8.dp.toPx())
+                    style = Stroke(width = 1.6.dp.toPx())
                 )
             }
         }
 
+        // Read cursorPosition ONLY inside layout offset lambda -> zero Compose recomposition per pixel!
         Canvas(
             modifier = Modifier
-                .offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
+                .offset {
+                    val p = mouseController.cursorPosition
+                    IntOffset(p.x.roundToInt(), p.y.roundToInt())
+                }
                 .size(24.dp)
         ) {
             val w = size.width
             val h = size.height
-            val pointerPath = Path().apply {
-                moveTo(0f, 0f)
-                lineTo(0f, h * 0.78f)
-                lineTo(w * 0.28f, h * 0.58f)
-                lineTo(w * 0.48f, h * 0.92f)
-                lineTo(w * 0.62f, h * 0.84f)
-                lineTo(w * 0.42f, h * 0.50f)
-                lineTo(w * 0.74f, h * 0.48f)
-                close()
-            }
+            when (shape) {
+                MouseCursorShape.IBEAM -> {
+                    val strokeW = 1.8.dp.toPx()
+                    val cx = w * 0.25f
+                    drawLine(ObsidianDeep, Offset(cx, 2f), Offset(cx, h * 0.85f), strokeW + 2.4f, StrokeCap.Round)
+                    drawLine(ObsidianDeep, Offset(cx - 5f, 2f), Offset(cx + 5f, 2f), strokeW + 2.4f, StrokeCap.Round)
+                    drawLine(ObsidianDeep, Offset(cx - 5f, h * 0.85f), Offset(cx + 5f, h * 0.85f), strokeW + 2.4f, StrokeCap.Round)
+                    drawLine(Color.White, Offset(cx, 2f), Offset(cx, h * 0.85f), strokeW, StrokeCap.Round)
+                    drawLine(Color.White, Offset(cx - 5f, 2f), Offset(cx + 5f, 2f), strokeW, StrokeCap.Round)
+                    drawLine(Color.White, Offset(cx - 5f, h * 0.85f), Offset(cx + 5f, h * 0.85f), strokeW, StrokeCap.Round)
+                }
 
-            drawPath(
-                path = pointerPath,
-                color = if (mouseController.isDragActive) CyanAccent else Color.White
-            )
-            drawPath(
-                path = pointerPath,
-                color = ObsidianDeep,
-                style = Stroke(width = 1.5.dp.toPx())
-            )
+                MouseCursorShape.RESIZE -> {
+                    val strokeW = 2.dp.toPx()
+                    drawLine(ObsidianDeep, Offset(2f, 2f), Offset(w * 0.78f, h * 0.78f), strokeW + 2f, StrokeCap.Round)
+                    drawLine(CyanAccent, Offset(2f, 2f), Offset(w * 0.78f, h * 0.78f), strokeW, StrokeCap.Round)
+                    drawLine(CyanAccent, Offset(2f, 2f), Offset(w * 0.34f, 2f), strokeW, StrokeCap.Round)
+                    drawLine(CyanAccent, Offset(2f, 2f), Offset(2f, h * 0.34f), strokeW, StrokeCap.Round)
+                    drawLine(CyanAccent, Offset(w * 0.78f, h * 0.78f), Offset(w * 0.46f, h * 0.78f), strokeW, StrokeCap.Round)
+                    drawLine(CyanAccent, Offset(w * 0.78f, h * 0.78f), Offset(w * 0.78f, h * 0.46f), strokeW, StrokeCap.Round)
+                }
+
+                MouseCursorShape.HAND -> {
+                    val handPath = Path().apply {
+                        moveTo(w * 0.18f, 0f)
+                        lineTo(w * 0.32f, 0f)
+                        lineTo(w * 0.34f, h * 0.34f)
+                        lineTo(w * 0.50f, h * 0.32f)
+                        lineTo(w * 0.64f, h * 0.36f)
+                        lineTo(w * 0.76f, h * 0.42f)
+                        lineTo(w * 0.76f, h * 0.72f)
+                        lineTo(w * 0.62f, h * 0.90f)
+                        lineTo(w * 0.24f, h * 0.90f)
+                        lineTo(w * 0.06f, h * 0.56f)
+                        lineTo(w * 0.14f, h * 0.44f)
+                        lineTo(w * 0.20f, h * 0.52f)
+                        close()
+                    }
+                    drawPath(path = handPath, color = Color.White)
+                    drawPath(
+                        path = handPath,
+                        color = ObsidianDeep,
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                    drawCircle(
+                        color = CyanAccent,
+                        radius = 1.8.dp.toPx(),
+                        center = Offset(w * 0.25f, 2.dp.toPx())
+                    )
+                }
+
+                MouseCursorShape.AUTOSCROLL -> {
+                    val c = Offset(w * 0.35f, h * 0.35f)
+                    drawCircle(ObsidianDeep, radius = 6.dp.toPx(), center = c)
+                    drawCircle(CyanAccent, radius = 5.dp.toPx(), center = c, style = Stroke(1.6.dp.toPx()))
+                    drawCircle(Color.White, radius = 1.8.dp.toPx(), center = c)
+                }
+
+                else -> {
+                    val fillColor = if (shape == MouseCursorShape.GRAB) CyanAccent else Color.White
+                    val shadowPath = Path().apply {
+                        moveTo(1.5f, 2f)
+                        lineTo(1.5f, h * 0.78f + 2f)
+                        lineTo(w * 0.27f + 1.5f, h * 0.58f + 2f)
+                        lineTo(w * 0.47f + 1.5f, h * 0.92f + 2f)
+                        lineTo(w * 0.61f + 1.5f, h * 0.84f + 2f)
+                        lineTo(w * 0.41f + 1.5f, h * 0.50f + 2f)
+                        lineTo(w * 0.73f + 1.5f, h * 0.48f + 2f)
+                        close()
+                    }
+                    val pointerPath = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(0f, h * 0.78f)
+                        lineTo(w * 0.27f, h * 0.58f)
+                        lineTo(w * 0.47f, h * 0.92f)
+                        lineTo(w * 0.61f, h * 0.84f)
+                        lineTo(w * 0.41f, h * 0.50f)
+                        lineTo(w * 0.73f, h * 0.48f)
+                        close()
+                    }
+                    drawPath(path = shadowPath, color = Color.Black.copy(alpha = 0.38f))
+                    drawPath(path = pointerPath, color = fillColor)
+                    drawPath(
+                        path = pointerPath,
+                        color = ObsidianDeep,
+                        style = Stroke(width = 1.4.dp.toPx())
+                    )
+                }
+            }
         }
     }
 }

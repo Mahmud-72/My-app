@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,12 +43,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.DesktopWindow
+import com.example.model.RightClickTarget
 import com.example.model.WindowSnapMode
+import com.example.system.VirtualMouseController
 import com.example.ui.theme.CoolGray
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.GlassBorder
@@ -63,6 +68,7 @@ fun DesktopWindowFrame(
     isFocused: Boolean,
     workspaceWidthDp: Float,
     workspaceHeightDp: Float,
+    mouseController: VirtualMouseController? = null,
     onFocus: () -> Unit,
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
@@ -72,20 +78,31 @@ fun DesktopWindowFrame(
     onResize: (Float, Float) -> Unit,
     content: @Composable () -> Unit
 ) {
+    DisposableEffect(window.id, window.isMinimized) {
+        onDispose {
+            mouseController?.unregisterWindowRegion(window.id)
+        }
+    }
+
     if (window.isMinimized) return
 
     val density = LocalDensity.current
     var showSnapMenu by remember { mutableStateOf(false) }
 
+    val clampedFloatingW = window.widthDp.coerceAtMost(workspaceWidthDp)
+    val clampedFloatingH = window.heightDp.coerceAtMost(workspaceHeightDp.coerceAtLeast(120f))
+    val clampedFloatingX = window.xDp.coerceIn(0f, (workspaceWidthDp - clampedFloatingW).coerceAtLeast(0f))
+    val clampedFloatingY = window.yDp.coerceIn(0f, (workspaceHeightDp - clampedFloatingH).coerceAtLeast(0f))
+
     val (effectiveX, effectiveY, effectiveW, effectiveH) = when (window.snapMode) {
-        WindowSnapMode.MAXIMIZED -> listOf(0f, 0f, workspaceWidthDp, workspaceHeightDp)
-        WindowSnapMode.SNAP_LEFT -> listOf(0f, 0f, workspaceWidthDp / 2f, workspaceHeightDp)
-        WindowSnapMode.SNAP_RIGHT -> listOf(workspaceWidthDp / 2f, 0f, workspaceWidthDp / 2f, workspaceHeightDp)
+        WindowSnapMode.MAXIMIZED -> listOf(0f, 0f, workspaceWidthDp, workspaceHeightDp.coerceAtLeast(120f))
+        WindowSnapMode.SNAP_LEFT -> listOf(0f, 0f, workspaceWidthDp / 2f, workspaceHeightDp.coerceAtLeast(120f))
+        WindowSnapMode.SNAP_RIGHT -> listOf(workspaceWidthDp / 2f, 0f, workspaceWidthDp / 2f, workspaceHeightDp.coerceAtLeast(120f))
         WindowSnapMode.FLOATING -> listOf(
-            window.xDp,
-            window.yDp,
-            window.widthDp.coerceAtMost(workspaceWidthDp),
-            window.heightDp.coerceAtMost(workspaceHeightDp)
+            clampedFloatingX,
+            clampedFloatingY,
+            clampedFloatingW,
+            clampedFloatingH
         )
     }
 
@@ -105,6 +122,13 @@ fun DesktopWindowFrame(
             .height(effectiveH.dp)
             .shadow(if (isFocused) 20.dp else 8.dp, cornerShape)
             .border(if (isFocused) 1.dp else 0.7.dp, borderColor, cornerShape)
+            .onGloballyPositioned { coords ->
+                mouseController?.registerWindowRegion(
+                    zIndex = window.zIndex,
+                    rect = coords.boundsInRoot(),
+                    target = RightClickTarget.WindowFrame(window.id, window.appType, window.title)
+                )
+            }
             .pointerInput(window.id) {
                 detectTapGestures(onPress = { onFocus() })
             }
@@ -112,7 +136,7 @@ fun DesktopWindowFrame(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Windows 11 Pro Mica Title Bar
+                // Windows 11 Pro Mica Title Bar (Drag to move, Double-Click to Maximize/Restore)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -120,6 +144,12 @@ fun DesktopWindowFrame(
                         .fillMaxWidth()
                         .height(36.dp)
                         .background(if (isFocused) Color(0xFF242424) else Color(0xFF1C1C1C))
+                        .pointerInput(window.id) {
+                            detectTapGestures(
+                                onPress = { onFocus() },
+                                onDoubleTap = { onToggleMaximize() }
+                            )
+                        }
                         .pointerInput(window.id, window.snapMode) {
                             detectDragGestures(
                                 onDragStart = { onFocus() },
@@ -251,6 +281,9 @@ fun DesktopWindowFrame(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .size(24.dp)
+                        .onGloballyPositioned { coords ->
+                            mouseController?.registerResizeRegion(window.id, coords.boundsInRoot())
+                        }
                         .pointerInput(window.id) {
                             detectDragGestures(
                                 onDragStart = { onFocus() },

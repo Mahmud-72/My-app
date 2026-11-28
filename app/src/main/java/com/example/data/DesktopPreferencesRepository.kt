@@ -11,6 +11,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.BrowserBookmark
+import com.example.model.CalendarEventItem
+import com.example.model.ClipboardEntry
+import com.example.model.ClockAlarmItem
 import com.example.model.DesktopIconSize
 import com.example.model.DesktopPreferencesState
 import com.example.model.OrientationPreference
@@ -40,11 +43,15 @@ class DesktopPreferencesRepository(private val context: Context) {
         val WALLPAPER_VARIANT = intPreferencesKey("wallpaper_variant")
         val STRICT_LOCK_ON_START = booleanPreferencesKey("strict_lock_on_start")
         val INSIDE_ONLY_MODE = booleanPreferencesKey("inside_only_mode")
+        val APP_LAUNCH_UNLOCKED_V2 = booleanPreferencesKey("app_launch_unlocked_v2")
         val REQUIRE_MANDATORY_LOCK_GATE = booleanPreferencesKey("require_mandatory_lock_gate")
         val NIGHT_LIGHT_ENABLED = booleanPreferencesKey("night_light_enabled")
         val ICON_SIZE = stringPreferencesKey("desktop_icon_size")
         val PC_USER_NAME = stringPreferencesKey("pc_user_name")
         val SHUTDOWN_PIN = stringPreferencesKey("shutdown_pin")
+        val CLIPBOARD_SERIALIZED = stringPreferencesKey("clipboard_serialized")
+        val ALARMS_SERIALIZED = stringPreferencesKey("alarms_serialized")
+        val CALENDAR_EVENTS_SERIALIZED = stringPreferencesKey("calendar_events_serialized")
     }
 
     val preferencesFlow: Flow<DesktopPreferencesState> = context.deskDroidDataStore.data.map { prefs ->
@@ -73,6 +80,10 @@ class DesktopPreferencesRepository(private val context: Context) {
             DesktopIconSize.valueOf(prefs[Keys.ICON_SIZE] ?: DesktopIconSize.MEDIUM.name)
         }.getOrDefault(DesktopIconSize.MEDIUM)
 
+        val clipboardEntries = decodeClipboard(prefs[Keys.CLIPBOARD_SERIALIZED])
+        val clockAlarms = decodeAlarms(prefs[Keys.ALARMS_SERIALIZED])
+        val calendarEvents = decodeCalendarEvents(prefs[Keys.CALENDAR_EVENTS_SERIALIZED])
+
         DesktopPreferencesState(
             pinnedPackages = prefs[Keys.PINNED_PACKAGES] ?: emptySet(),
             bookmarks = bookmarks,
@@ -88,12 +99,19 @@ class DesktopPreferencesRepository(private val context: Context) {
             orientationPreference = orientation,
             wallpaperVariant = prefs[Keys.WALLPAPER_VARIANT] ?: 0,
             strictLockOnStart = prefs[Keys.STRICT_LOCK_ON_START] ?: true,
-            insideOnlyMode = prefs[Keys.INSIDE_ONLY_MODE] ?: true,
+            insideOnlyMode = if (prefs[Keys.APP_LAUNCH_UNLOCKED_V2] == true) {
+                prefs[Keys.INSIDE_ONLY_MODE] ?: false
+            } else {
+                false
+            },
             requireMandatoryLockGate = prefs[Keys.REQUIRE_MANDATORY_LOCK_GATE] ?: true,
             nightLightEnabled = prefs[Keys.NIGHT_LIGHT_ENABLED] ?: false,
             iconSize = iconSize,
             pcUserName = prefs[Keys.PC_USER_NAME] ?: "Admin PC",
-            shutdownPin = prefs[Keys.SHUTDOWN_PIN] ?: ""
+            shutdownPin = prefs[Keys.SHUTDOWN_PIN] ?: "",
+            clipboardEntries = clipboardEntries,
+            clockAlarms = clockAlarms,
+            calendarEvents = calendarEvents
         )
     }
 
@@ -171,7 +189,10 @@ class DesktopPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setInsideOnlyMode(enabled: Boolean) {
-        context.deskDroidDataStore.edit { it[Keys.INSIDE_ONLY_MODE] = enabled }
+        context.deskDroidDataStore.edit {
+            it[Keys.INSIDE_ONLY_MODE] = enabled
+            it[Keys.APP_LAUNCH_UNLOCKED_V2] = true
+        }
     }
 
     suspend fun setRequireMandatoryLockGate(enabled: Boolean) {
@@ -192,5 +213,79 @@ class DesktopPreferencesRepository(private val context: Context) {
 
     suspend fun setShutdownPin(pin: String) {
         context.deskDroidDataStore.edit { it[Keys.SHUTDOWN_PIN] = pin.trim() }
+    }
+
+    suspend fun saveClipboardEntries(entries: List<ClipboardEntry>) {
+        context.deskDroidDataStore.edit { prefs ->
+            prefs[Keys.CLIPBOARD_SERIALIZED] = entries.take(25).joinToString("\n") { entry ->
+                val encodedText = entry.text.replace("\n", "\\n").replace("||", " | ")
+                "${entry.id}||${entry.timestamp}||${entry.isPinned}||$encodedText"
+            }
+        }
+    }
+
+    suspend fun saveClockAlarms(alarms: List<ClockAlarmItem>) {
+        context.deskDroidDataStore.edit { prefs ->
+            prefs[Keys.ALARMS_SERIALIZED] = alarms.joinToString("\n") { alarm ->
+                val cleanLabel = alarm.label.replace("\n", " ").replace("||", " ")
+                "${alarm.id}||${alarm.hour}||${alarm.minute}||${alarm.isEnabled}||$cleanLabel"
+            }
+        }
+    }
+
+    suspend fun saveCalendarEvents(events: List<CalendarEventItem>) {
+        context.deskDroidDataStore.edit { prefs ->
+            prefs[Keys.CALENDAR_EVENTS_SERIALIZED] = events.joinToString("\n") { ev ->
+                val cleanTitle = ev.title.replace("\n", " ").replace("||", " ")
+                val cleanTime = ev.timeLabel.replace("\n", " ").replace("||", " ")
+                "${ev.id}||${ev.dateKey}||$cleanTime||$cleanTitle"
+            }
+        }
+    }
+
+    private fun decodeClipboard(raw: String?): List<ClipboardEntry> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split("\n").mapNotNull { line ->
+            val p = line.split("||", limit = 4)
+            if (p.size == 4) {
+                ClipboardEntry(
+                    id = p[0],
+                    timestamp = p[1].toLongOrNull() ?: 0L,
+                    isPinned = p[2].toBooleanStrictOrNull() ?: false,
+                    text = p[3].replace("\\n", "\n")
+                )
+            } else null
+        }
+    }
+
+    private fun decodeAlarms(raw: String?): List<ClockAlarmItem> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split("\n").mapNotNull { line ->
+            val p = line.split("||", limit = 5)
+            if (p.size == 5) {
+                ClockAlarmItem(
+                    id = p[0],
+                    hour = p[1].toIntOrNull() ?: 7,
+                    minute = p[2].toIntOrNull() ?: 0,
+                    isEnabled = p[3].toBooleanStrictOrNull() ?: true,
+                    label = p[4]
+                )
+            } else null
+        }
+    }
+
+    private fun decodeCalendarEvents(raw: String?): List<CalendarEventItem> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split("\n").mapNotNull { line ->
+            val p = line.split("||", limit = 4)
+            if (p.size == 4) {
+                CalendarEventItem(
+                    id = p[0],
+                    dateKey = p[1],
+                    timeLabel = p[2],
+                    title = p[3]
+                )
+            } else null
+        }
     }
 }

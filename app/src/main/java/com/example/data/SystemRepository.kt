@@ -1,11 +1,13 @@
 package com.example.data
 
 import android.app.ActivityManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -26,6 +28,7 @@ import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.UUID
+import kotlin.math.roundToInt
 
 class SystemRepository(private val context: Context) {
 
@@ -101,12 +104,62 @@ class SystemRepository(private val context: Context) {
     }
 
     fun launchInstalledApp(packageName: String): Boolean {
-        val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pm = context.packageManager
+        val launchIntent = pm.getLaunchIntentForPackage(packageName)
+            ?: pm.getLeanbackLaunchIntentForPackage(packageName)
+            ?: run {
+                val query = Intent(Intent.ACTION_MAIN).setPackage(packageName)
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0L)).firstOrNull()
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.queryIntentActivities(query, 0).firstOrNull()
+                }
+                val activityInfo = info?.activityInfo
+                if (activityInfo != null) {
+                    Intent(Intent.ACTION_MAIN).apply {
+                        component = ComponentName(activityInfo.packageName, activityInfo.name)
+                    }
+                } else {
+                    null
+                }
+            } ?: return false
+
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         return runCatching {
-            context.startActivity(intent)
+            context.startActivity(launchIntent)
             true
         }.getOrDefault(false)
+    }
+
+    fun getMediaVolumeFraction(): Float {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0.7f
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+        return (current.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+    }
+
+    fun setMediaVolumeFraction(fraction: Float, showUi: Boolean = false): Float {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return fraction
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val target = (fraction.coerceIn(0f, 1f) * max).roundToInt().coerceIn(0, max)
+        val flags = if (showUi) AudioManager.FLAG_SHOW_UI else 0
+        runCatching {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, flags)
+        }
+        return getMediaVolumeFraction()
+    }
+
+    fun stepMediaVolume(deltaSteps: Int, showUi: Boolean = false): Float {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0.7f
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+        val next = (current + deltaSteps).coerceIn(0, max)
+        val flags = if (showUi) AudioManager.FLAG_SHOW_UI else 0
+        runCatching {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, next, flags)
+        }
+        return getMediaVolumeFraction()
     }
 
     fun openAppDetails(packageName: String) {
@@ -425,5 +478,54 @@ class SystemRepository(private val context: Context) {
             "zip", "rar", "7z", "tar", "gz" -> FileMimeCategory.ARCHIVE
             else -> FileMimeCategory.OTHER
         }
+    }
+
+    suspend fun scanGalleryMedia(): List<com.example.model.GalleryMediaItem> = withContext(Dispatchers.IO) {
+        val roots = buildList {
+            val ext = Environment.getExternalStorageDirectory()
+            if (ext != null && ext.exists()) {
+                add(File(ext, "DCIM"))
+                add(File(ext, "Pictures"))
+                add(File(ext, "Movies"))
+                add(File(ext, "Music"))
+                add(File(ext, "Download"))
+            }
+            add(getWorkspaceFallbackRoot())
+        }
+        val mediaCategories = setOf(
+            FileMimeCategory.IMAGE,
+            FileMimeCategory.VIDEO,
+            FileMimeCategory.AUDIO
+        )
+        val collected = mutableListOf<com.example.model.GalleryMediaItem>()
+        val seenPaths = HashSet<String>()
+
+        fun walk(dir: File, depth: Int) {
+            if (depth > 3 || !dir.exists() || !dir.isDirectory) return
+            val files = dir.listFiles() ?: return
+            for (file in files) {
+                if (collected.size >= 300) return
+                if (file.name.startsWith(".")) continue
+                if (file.isDirectory) {
+                    walk(file, depth + 1)
+                } else {
+                    val cat = classifyExtension(false, file.extension.lowercase())
+                    if (cat in mediaCategories && seenPaths.add(file.absolutePath)) {
+                        collected.add(
+                            com.example.model.GalleryMediaItem(
+                                path = file.absolutePath,
+                                name = file.name,
+                                category = cat,
+                                sizeBytes = file.length(),
+                                lastModified = file.lastModified()
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        roots.forEach { walk(it, 0) }
+        collected.sortedByDescending { it.lastModified }
     }
 }

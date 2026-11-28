@@ -1,19 +1,19 @@
 package com.example.ui.components
 
+import android.os.SystemClock
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,7 @@ import com.example.ui.theme.IceWhite
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -88,9 +90,11 @@ fun FloatingPcMouse(
     yFraction: Float,
     isLocked: Boolean,
     sensitivity: Float,
+    isImeOpen: Boolean = false,
     onPositionChanged: (xFraction: Float, yFraction: Float) -> Unit,
     onToggleLock: () -> Unit,
     onRightClickAction: () -> Unit,
+    onAdjustVolume: (deltaSteps: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val rootView = LocalView.current
@@ -98,9 +102,12 @@ fun FloatingPcMouse(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    val clampedScale = scale.coerceIn(0.65f, 1.65f)
-    val mouseWidthDp = 96f * clampedScale
-    val mouseHeightDp = 148f * clampedScale
+    val baseScale = scale.coerceIn(0.65f, 1.65f)
+    val maxScaleForHeight = ((workspaceHeightDp - 16f) / 152f).coerceIn(0.60f, baseScale)
+    val clampedScale = if (isImeOpen) maxScaleForHeight else baseScale
+
+    val mouseWidthDp = 98f * clampedScale
+    val mouseHeightDp = 152f * clampedScale
     val edgeMarginDp = 10f
 
     val wsWidthPx = with(density) { workspaceWidthDp.dp.toPx() }
@@ -117,50 +124,83 @@ fun FloatingPcMouse(
 
     var isRepositioning by remember { mutableStateOf(false) }
     var holdProgress by remember { mutableFloatStateOf(0f) }
-    var activeXpx by remember(xFraction, wsWidthPx, clampedScale) {
-        mutableFloatStateOf((marginPx + xFraction.coerceIn(0f, 1f) * availW).coerceIn(marginPx, maxLeftPx))
+
+    val targetXpx = (marginPx + xFraction.coerceIn(0f, 1f) * availW).coerceIn(marginPx, maxLeftPx)
+    val targetYpx = if (isImeOpen) {
+        (maxTopPx - marginPx * 0.5f).coerceIn(marginPx, maxTopPx)
+    } else {
+        (marginPx + yFraction.coerceIn(0f, 1f) * availH).coerceIn(marginPx, maxTopPx)
     }
-    var activeYpx by remember(yFraction, wsHeightPx, clampedScale) {
-        mutableFloatStateOf((marginPx + yFraction.coerceIn(0f, 1f) * availH).coerceIn(marginPx, maxTopPx))
-    }
+
+    var dragXpx by remember(targetXpx) { mutableFloatStateOf(targetXpx) }
+    var dragYpx by remember(targetYpx) { mutableFloatStateOf(targetYpx) }
+
+    val animatedXpx by animateFloatAsState(
+        targetValue = if (isRepositioning) dragXpx else targetXpx,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "mouse_x_anim"
+    )
+    val animatedYpx by animateFloatAsState(
+        targetValue = if (isRepositioning) dragYpx else targetYpx,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "mouse_y_anim"
+    )
+
     var lockBadgeBounds by remember { mutableStateOf(Rect.Zero) }
+    var wheelRibPhase by remember { mutableFloatStateOf(0f) }
+
+    // derivedStateOf isolates cursorPosition from recomposing the whole mouse body per pixel!
+    val isOverVolume by remember {
+        derivedStateOf { mouseController.isCursorOverVolumeZone() }
+    }
+    val isActiveGlow by remember {
+        derivedStateOf {
+            mouseController.isLeftButtonHeld ||
+                mouseController.isRightButtonHeld ||
+                mouseController.isDragActive ||
+                mouseController.isAutoScrollMode
+        }
+    }
 
     val mouseShape = RoundedCornerShape(
-        topStart = (44f * clampedScale).dp,
-        topEnd = (44f * clampedScale).dp,
-        bottomStart = (32f * clampedScale).dp,
-        bottomEnd = (32f * clampedScale).dp
+        topStart = (46f * clampedScale).dp,
+        topEnd = (46f * clampedScale).dp,
+        bottomStart = (34f * clampedScale).dp,
+        bottomEnd = (34f * clampedScale).dp
     )
 
     val borderColor = when {
         isRepositioning -> CyanAccent
+        isActiveGlow -> CyanAccent
         isLocked -> AmberWarning.copy(alpha = 0.72f)
-        else -> Color.White.copy(alpha = 0.24f)
+        else -> Color.White.copy(alpha = 0.20f)
     }
 
     Box(
         modifier = modifier
             .offset {
+                val effX = if (isRepositioning) dragXpx else animatedXpx
+                val effY = if (isRepositioning) dragYpx else animatedYpx
                 IntOffset(
-                    x = activeXpx.coerceIn(marginPx, maxLeftPx).roundToInt(),
-                    y = activeYpx.coerceIn(marginPx, maxTopPx).roundToInt()
+                    x = effX.coerceIn(marginPx, maxLeftPx).roundToInt(),
+                    y = effY.coerceIn(marginPx, maxTopPx).roundToInt()
                 )
             }
             .width(mouseWidthDp.dp)
             .height(mouseHeightDp.dp)
-            .shadow(14.dp, mouseShape)
+            .shadow(16.dp, mouseShape)
             .clip(mouseShape)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xE8323232),
-                        Color(0xEB222222),
-                        Color(0xF0171717)
+                        Color(0xF22B2E35),
+                        Color(0xF51A1C21),
+                        Color(0xFA101216)
                     )
                 )
             )
             .border(
-                width = if (isRepositioning) 2.dp else 1.dp,
+                width = if (isRepositioning || isActiveGlow) 1.8.dp else 1.dp,
                 color = borderColor,
                 shape = mouseShape
             )
@@ -185,6 +225,8 @@ fun FloatingPcMouse(
                                 val elapsed = System.currentTimeMillis() - startMs
                                 if (elapsed >= HOLD_TO_MOVE_MS) {
                                     holdProgress = 0f
+                                    dragXpx = animatedXpx
+                                    dragYpx = animatedYpx
                                     isRepositioning = true
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     break
@@ -210,8 +252,8 @@ fun FloatingPcMouse(
                             if (isRepositioning) {
                                 val delta = change.positionChange()
                                 if (delta != Offset.Zero) {
-                                    activeXpx = (activeXpx + delta.x).coerceIn(marginPx, maxLeftPx)
-                                    activeYpx = (activeYpx + delta.y).coerceIn(marginPx, maxTopPx)
+                                    dragXpx = (dragXpx + delta.x).coerceIn(marginPx, maxLeftPx)
+                                    dragYpx = (dragYpx + delta.y).coerceIn(marginPx, maxTopPx)
                                     change.consume()
                                 }
                             } else if (!cancelledByMovement) {
@@ -231,8 +273,8 @@ fun FloatingPcMouse(
                         holdProgress = 0f
                         if (isRepositioning) {
                             isRepositioning = false
-                            val nextXFrac = ((activeXpx - marginPx) / availW).coerceIn(0f, 1f)
-                            val nextYFrac = ((activeYpx - marginPx) / availH).coerceIn(0f, 1f)
+                            val nextXFrac = ((dragXpx - marginPx) / availW).coerceIn(0f, 1f)
+                            val nextYFrac = ((dragYpx - marginPx) / availH).coerceIn(0f, 1f)
                             onPositionChanged(nextXFrac, nextYFrac)
                         }
                     }
@@ -241,21 +283,57 @@ fun FloatingPcMouse(
             .testTag("floating_pc_mouse")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Mouse Hardware Deck: Left Click | Scroll Wheel | Right Click
+            // Top Contoured Ergonomic Mouse Deck: Left Switch | Metallic Scroll Wheel (Middle Click) | Right Switch
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(0.42f)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF2D3139),
+                                Color(0xFF1F2228)
+                            )
+                        )
+                    )
             ) {
-                // Left Mouse Button
+                // Left Mouse Button (L): tactile press/hold/drag microswitch
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable {
-                            if (!isRepositioning && !mouseController.isDispatchingSyntheticEvent) {
-                                mouseController.performLeftClick(rootView)
+                        .background(
+                            if (mouseController.isLeftButtonHeld) {
+                                Brush.verticalGradient(
+                                    listOf(CyanAccent.copy(alpha = 0.28f), CyanAccent.copy(alpha = 0.10f))
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.04f), Color.Transparent)
+                                )
+                            }
+                        )
+                        .pointerInput(rootView, isRepositioning) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                if (isRepositioning || mouseController.isDispatchingSyntheticEvent) {
+                                    return@awaitEachGesture
+                                }
+                                down.consume()
+                                mouseController.beginLeftPress(rootView)
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                        if (change == null || !change.pressed) {
+                                            break
+                                        }
+                                    }
+                                } finally {
+                                    mouseController.endLeftPress(rootView)
+                                }
                             }
                         }
                         .testTag("mouse_left_button")
@@ -266,60 +344,169 @@ fun FloatingPcMouse(
                             fontSize = (9f * clampedScale).coerceIn(7f, 12f).sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = CoolGray.copy(alpha = 0.72f),
-                        modifier = Modifier.padding(top = (6f * clampedScale).dp)
+                        color = if (mouseController.isLeftButtonHeld) CyanAccent else CoolGray.copy(alpha = 0.78f),
+                        modifier = Modifier.padding(top = (8f * clampedScale).dp)
                     )
                 }
 
-                // Vertical Divider + Interactive Scroll Wheel + Divider
+                // Vertical Groove + Metallic Knurled Scroll Wheel (Scroll + Middle-Click Auto-Pan)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .width((20f * clampedScale).dp)
+                        .width((24f * clampedScale).dp)
                         .fillMaxHeight()
-                        .padding(vertical = (8f * clampedScale).dp)
+                        .background(Color(0xFF131519))
+                        .padding(vertical = (6f * clampedScale).dp)
                         .pointerInput(rootView, isRepositioning) {
-                            detectVerticalDragGestures { change, dragAmount ->
-                                if (!isRepositioning && !mouseController.isDispatchingSyntheticEvent) {
-                                    change.consume()
-                                    mouseController.performScroll(rootView, -dragAmount * 1.55f)
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                if (isRepositioning || mouseController.isDispatchingSyntheticEvent) {
+                                    return@awaitEachGesture
+                                }
+                                val downTime = SystemClock.uptimeMillis()
+                                var lastY = down.position.y
+                                var totalAbsDy = 0f
+                                var movedPastSlop = false
+                                var volAccumulator = 0f
+
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                        if (change == null || !change.pressed) {
+                                            break
+                                        }
+                                        val dy = change.position.y - lastY
+                                        lastY = change.position.y
+                                        totalAbsDy += abs(dy)
+                                        if (!movedPastSlop && totalAbsDy > 4f) {
+                                            movedPastSlop = true
+                                        }
+                                        if (movedPastSlop && dy != 0f) {
+                                            change.consume()
+                                            wheelRibPhase = (wheelRibPhase + dy * 0.25f) % 10f
+                                            if (mouseController.isCursorOverVolumeZone()) {
+                                                volAccumulator += dy
+                                                val stepThreshold = 16f
+                                                while (volAccumulator <= -stepThreshold) {
+                                                    onAdjustVolume(1)
+                                                    volAccumulator += stepThreshold
+                                                }
+                                                while (volAccumulator >= stepThreshold) {
+                                                    onAdjustVolume(-1)
+                                                    volAccumulator -= stepThreshold
+                                                }
+                                            } else {
+                                                mouseController.performWheelScrollStep(rootView, dy)
+                                            }
+                                        }
+                                    }
+                                    val elapsed = SystemClock.uptimeMillis() - downTime
+                                    if (!movedPastSlop && elapsed < 260L) {
+                                        mouseController.toggleAutoScrollMiddleClick(rootView)
+                                    }
+                                } finally {
+                                    if (movedPastSlop) {
+                                        mouseController.endWheelScroll(rootView)
+                                    }
                                 }
                             }
                         }
                         .testTag("mouse_scroll_wheel")
                 ) {
-                    // Ribbed PC Scroll Wheel
                     Column(
                         verticalArrangement = Arrangement.SpaceEvenly,
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .width((12f * clampedScale).dp)
+                            .width((13f * clampedScale).dp)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF121212))
-                            .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(50))
+                            .background(
+                                when {
+                                    isOverVolume || mouseController.isAutoScrollMode -> Color(0xFF0A2736)
+                                    else -> Color(0xFF202329)
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                if (isOverVolume || mouseController.isAutoScrollMode) CyanAccent else Color.White.copy(alpha = 0.24f),
+                                RoundedCornerShape(50)
+                            )
                             .padding(vertical = (4f * clampedScale).dp, horizontal = (2f * clampedScale).dp)
                     ) {
-                        repeat(5) {
+                        repeat(5) { idx ->
+                            val highlight = abs(((wheelRibPhase.toInt() % 5 + 5) % 5) - idx) == 0
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height((1.3f * clampedScale).coerceAtLeast(1f).dp)
-                                    .background(Color.White.copy(alpha = 0.34f))
+                                    .height((1.5f * clampedScale).coerceAtLeast(1f).dp)
+                                    .background(
+                                        when {
+                                            isOverVolume || mouseController.isAutoScrollMode -> CyanAccent
+                                            highlight -> Color.White.copy(alpha = 0.80f)
+                                            else -> Color.White.copy(alpha = 0.34f)
+                                        }
+                                    )
                             )
                         }
                     }
+
+                    if (isOverVolume || mouseController.isAutoScrollMode) {
+                        Text(
+                            text = if (isOverVolume) "VOL" else "PAN",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = (7f * clampedScale).coerceIn(6f, 9f).sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color.Black,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(CyanAccent)
+                                .padding(horizontal = 2.dp)
+                        )
+                    }
                 }
 
-                // Right Mouse Button
+                // Right Mouse Button (R): instant tactile press + target-aware Context Menu
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable {
-                            if (!isRepositioning && !mouseController.isDispatchingSyntheticEvent) {
-                                onRightClickAction()
+                        .background(
+                            if (mouseController.isRightButtonHeld) {
+                                Brush.verticalGradient(
+                                    listOf(CyanAccent.copy(alpha = 0.28f), CyanAccent.copy(alpha = 0.10f))
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.04f), Color.Transparent)
+                                )
+                            }
+                        )
+                        .pointerInput(rootView, isRepositioning) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                if (isRepositioning || mouseController.isDispatchingSyntheticEvent) {
+                                    return@awaitEachGesture
+                                }
+                                down.consume()
+                                mouseController.isRightButtonHeld = true
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                        if (change == null || !change.pressed) {
+                                            break
+                                        }
+                                    }
+                                    onRightClickAction()
+                                } finally {
+                                    mouseController.isRightButtonHeld = false
+                                }
                             }
                         }
                         .testTag("mouse_right_button")
@@ -330,13 +517,13 @@ fun FloatingPcMouse(
                             fontSize = (9f * clampedScale).coerceIn(7f, 12f).sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = CoolGray.copy(alpha = 0.72f),
-                        modifier = Modifier.padding(top = (6f * clampedScale).dp)
+                        color = if (mouseController.isRightButtonHeld) CyanAccent else CoolGray.copy(alpha = 0.78f),
+                        modifier = Modifier.padding(top = (8f * clampedScale).dp)
                     )
                 }
             }
 
-            // Seam Line separating mouse buttons from ergonomic optical palm/touch pad
+            // Precision Seam Line
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -344,49 +531,67 @@ fun FloatingPcMouse(
                     .background(Color.White.copy(alpha = 0.14f))
             )
 
-            // Lower Ergonomic Optical Sensor Pad (Steers cursor immediately, tap = Left Click, double-tap = Drag-Hold)
+            // Zero-Slop, 0ms-Click Optical Sensor Pad with Auto Pointer Acceleration
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(0.58f)
                     .pointerInput(sensitivity, rootView, isRepositioning) {
-                        detectTapGestures(
-                            onTap = {
-                                if (!isRepositioning && !mouseController.isDispatchingSyntheticEvent) {
-                                    mouseController.performLeftClick(rootView)
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (isRepositioning || mouseController.isDispatchingSyntheticEvent) {
+                                return@awaitEachGesture
+                            }
+                            val downTime = SystemClock.uptimeMillis()
+                            var totalDist = 0f
+                            var moved = false
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                if (change == null || !change.pressed) {
+                                    break
                                 }
-                            },
-                            onDoubleTap = {
-                                if (!isRepositioning && !mouseController.isDispatchingSyntheticEvent) {
-                                    mouseController.toggleDragLock(rootView)
+                                val delta = change.positionChange()
+                                if (delta != Offset.Zero) {
+                                    totalDist += hypot(delta.x.toDouble(), delta.y.toDouble()).toFloat()
+                                    if (totalDist > 1.8f) {
+                                        moved = true
+                                    }
+                                    change.consume()
+                                    mouseController.moveByAccelerated(delta, sensitivity, rootView)
                                 }
                             }
-                        )
-                    }
-                    .pointerInput(sensitivity, rootView, isRepositioning) {
-                        detectDragGestures { change, dragAmount ->
-                            if (!isRepositioning && !mouseController.isDispatchingSyntheticEvent) {
-                                change.consume()
-                                mouseController.moveBy(dragAmount, sensitivity, rootView)
+
+                            val elapsed = SystemClock.uptimeMillis() - downTime
+                            // Instant 0ms Left Click on quick tap (double-click works naturally on rapid 2nd tap!)
+                            if (!moved && elapsed < 260L && !isRepositioning) {
+                                mouseController.performLeftClick(rootView)
                             }
                         }
                     }
                     .testTag("mouse_sensor_pad")
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    // Subtle optical mouse belly arc + sensor LED dot
                     val cx = size.width / 2f
-                    val cy = size.height * 0.52f
+                    val cy = size.height * 0.50f
                     drawCircle(
-                        color = if (mouseController.isDragActive) CyanAccent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.04f),
+                        color = if (isActiveGlow) CyanAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.04f),
                         radius = size.minDimension * 0.36f,
                         center = Offset(cx, cy)
                     )
                     drawCircle(
-                        color = if (mouseController.isDragActive) CyanAccent else CyanAccent.copy(alpha = 0.48f),
-                        radius = (2.4f * clampedScale).dp.toPx(),
-                        center = Offset(cx, size.height * 0.74f)
+                        color = Color.White.copy(alpha = 0.12f),
+                        radius = size.minDimension * 0.36f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                    drawCircle(
+                        color = if (isActiveGlow) CyanAccent else CyanAccent.copy(alpha = 0.55f),
+                        radius = (2.6f * clampedScale).dp.toPx(),
+                        center = Offset(cx, size.height * 0.76f)
                     )
                 }
 
@@ -409,9 +614,18 @@ fun FloatingPcMouse(
                             ),
                             color = CyanAccent
                         )
-                    } else if (mouseController.isDragActive) {
+                    } else if (mouseController.isDragActive || mouseController.isLeftButtonHeld) {
                         Text(
                             text = "DRAG",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = (8f * clampedScale).coerceIn(7f, 11f).sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = CyanAccent
+                        )
+                    } else if (mouseController.isAutoScrollMode) {
+                        Text(
+                            text = "PAN",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = (8f * clampedScale).coerceIn(7f, 11f).sp,
                                 fontWeight = FontWeight.Bold

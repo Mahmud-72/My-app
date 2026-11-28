@@ -21,6 +21,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.example.model.OrientationPreference
 import com.example.model.PermissionActionType
 import com.example.model.PermissionStatusItem
+import com.example.model.ShutdownExitMode
+import kotlinx.coroutines.delay
 
 object SystemLockController {
 
@@ -84,17 +86,112 @@ object SystemLockController {
         }.getOrDefault(false)
     }
 
+    suspend fun releaseLockTaskAndWait(activity: Activity, maxWaitMs: Long = 520L): Boolean {
+        runCatching {
+            if (isInLockTaskMode(activity)) {
+                activity.stopLockTask()
+            }
+        }
+        val stepMs = 40L
+        var elapsed = 0L
+        while (elapsed < maxWaitMs && isInLockTaskMode(activity)) {
+            delay(stepMs)
+            elapsed += stepMs
+        }
+        return !isInLockTaskMode(activity)
+    }
+
+    fun buildLauncherSettingsFallbackIntents(): List<Intent> {
+        return listOf(
+            Intent(Settings.ACTION_HOME_SETTINGS),
+            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+    }
+
+    fun findExternalHomeLauncherIntent(context: Context): Intent? {
+        val homeQuery = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val candidates = runCatching {
+            context.packageManager.queryIntentActivities(homeQuery, PackageManager.MATCH_DEFAULT_ONLY)
+        }.getOrDefault(emptyList())
+            .filter { info ->
+                val pkg = info.activityInfo?.packageName
+                !pkg.isNullOrBlank() && pkg != context.packageName
+            }
+
+        val preferred = candidates.firstOrNull { info ->
+            val flags = info.activityInfo?.applicationInfo?.flags ?: 0
+            (flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+        } ?: candidates.firstOrNull() ?: return null
+
+        val activityInfo = preferred.activityInfo ?: return null
+        return Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            component = ComponentName(activityInfo.packageName, activityInfo.name)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+    }
+
+    private fun launchLauncherSettingsWithFallback(activity: Activity): Boolean {
+        for (baseIntent in buildLauncherSettingsFallbackIntents()) {
+            val intent = Intent(baseIntent).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
+            if (intent.resolveActivity(activity.packageManager) != null) {
+                val started = runCatching { activity.startActivity(intent) }.isSuccess
+                if (started) return true
+            }
+        }
+        return false
+    }
+
+    private fun closeDeskDroidTask(activity: Activity) {
+        runCatching { activity.moveTaskToBack(true) }
+        runCatching {
+            activity.finishAndRemoveTask()
+        }.onFailure {
+            runCatching { activity.finishAffinity() }
+                .onFailure { activity.finish() }
+        }
+    }
+
+    suspend fun executeReliableShutdownExit(activity: Activity, mode: ShutdownExitMode): Boolean {
+        val lockReleased = releaseLockTaskAndWait(activity)
+        val isDefaultHome = isDefaultHomeLauncher(activity)
+
+        val launchedExternalTarget = when {
+            mode == ShutdownExitMode.SWITCH_HOME_SETTINGS -> {
+                val opened = launchLauncherSettingsWithFallback(activity)
+                if (opened) delay(120L)
+                opened
+            }
+            mode == ShutdownExitMode.QUICK_EXIT_TO_STOCK_HOME || isDefaultHome -> {
+                val stockHomeIntent = findExternalHomeLauncherIntent(activity)
+                val launchedStock = stockHomeIntent != null && runCatching {
+                    activity.startActivity(stockHomeIntent)
+                }.isSuccess
+                val launchedAny = if (launchedStock) {
+                    true
+                } else {
+                    launchLauncherSettingsWithFallback(activity)
+                }
+                if (launchedAny) delay(120L)
+                launchedAny
+            }
+            else -> true
+        }
+
+        closeDeskDroidTask(activity)
+        return lockReleased && launchedExternalTarget
+    }
+
     fun stopStrictLockTaskAndShutdown(activity: Activity) {
         runCatching {
             if (isInLockTaskMode(activity)) {
                 activity.stopLockTask()
             }
         }
-        runCatching {
-            activity.finishAndRemoveTask()
-        }.onFailure {
-            activity.finish()
-        }
+        closeDeskDroidTask(activity)
     }
 
     fun stopLockTaskAndOpenHomePicker(activity: Activity) {
@@ -103,17 +200,8 @@ object SystemLockController {
                 activity.stopLockTask()
             }
         }
-        runCatching {
-            activity.startActivity(
-                Intent(Settings.ACTION_HOME_SETTINGS)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
-        runCatching {
-            activity.finishAndRemoveTask()
-        }.onFailure {
-            activity.finish()
-        }
+        launchLauncherSettingsWithFallback(activity)
+        closeDeskDroidTask(activity)
     }
 
     fun isDefaultHomeLauncher(context: Context): Boolean {
@@ -134,11 +222,31 @@ object SystemLockController {
     fun openDefaultLauncherSettings(context: Context): Intent? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = context.getSystemService(RoleManager::class.java)
-            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+            if (roleManager != null &&
+                roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+            ) {
                 return roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
             }
         }
         return Intent(Settings.ACTION_HOME_SETTINGS)
+    }
+
+    fun openDefaultLauncherIntents(context: Context): List<Intent> {
+        return buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                if (roleManager != null &&
+                    roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                    !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+                ) {
+                    add(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                }
+            }
+            add(Intent(Settings.ACTION_HOME_SETTINGS))
+            add(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+            add(Intent(Settings.ACTION_SETTINGS))
+        }
     }
 
     fun openHomeSettingsFallbackIntent(): Intent {
@@ -147,6 +255,27 @@ object SystemLockController {
 
     fun openPinningSecuritySettingsIntent(): Intent {
         return Intent(Settings.ACTION_SECURITY_SETTINGS)
+    }
+
+    fun openSecuritySettingsIntents(): List<Intent> {
+        return listOf(
+            Intent(Settings.ACTION_SECURITY_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+    }
+
+    fun openAppDetailsIntent(context: Context): Intent {
+        return Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        )
+    }
+
+    fun openAppDetailsIntents(context: Context): List<Intent> {
+        return listOf(
+            openAppDetailsIntent(context),
+            Intent(Settings.ACTION_SETTINGS)
+        )
     }
 
     fun hasAllFilesAccess(context: Context): Boolean {
@@ -171,10 +300,23 @@ object SystemLockController {
                 Uri.parse("package:${context.packageName}")
             )
         } else {
-            Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:${context.packageName}")
-            )
+            openAppDetailsIntent(context)
+        }
+    }
+
+    fun openAllFilesAccessIntents(context: Context): List<Intent> {
+        return buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:${context.packageName}")
+                    )
+                )
+                add(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+            add(openAppDetailsIntent(context))
+            add(Intent(Settings.ACTION_SETTINGS))
         }
     }
 
@@ -195,6 +337,44 @@ object SystemLockController {
         } else {
             Intent(Settings.ACTION_SETTINGS)
         }
+    }
+
+    fun openWriteSettingsIntents(context: Context): List<Intent> {
+        return buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                add(
+                    Intent(
+                        Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                        Uri.parse("package:${context.packageName}")
+                    )
+                )
+            }
+            add(openAppDetailsIntent(context))
+            add(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    suspend fun launchSettingsWithFallback(
+        activity: Activity?,
+        context: Context,
+        fallbackIntents: List<Intent>,
+        launcherCallback: ((Intent) -> Unit)? = null
+    ): Boolean {
+        if (activity != null && isInLockTaskMode(activity)) {
+            releaseLockTaskAndWait(activity)
+        }
+        val pm = context.packageManager
+        for (candidate in fallbackIntents) {
+            if (candidate.resolveActivity(pm) == null) continue
+            if (launcherCallback != null) {
+                val ok = runCatching { launcherCallback(Intent(candidate)) }.isSuccess
+                if (ok) return true
+            }
+            val direct = Intent(candidate).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val okDirect = runCatching { context.startActivity(direct) }.isSuccess
+            if (okDirect) return true
+        }
+        return false
     }
 
     fun hasPermission(context: Context, permission: String): Boolean {

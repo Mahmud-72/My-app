@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DynamicFeed
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
@@ -43,7 +44,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +87,8 @@ fun DesktopTaskbar(
     onToggleHiddenTray: () -> Unit,
     onToggleControlCenter: () -> Unit,
     onToggleCalendar: () -> Unit,
+    onOpenClipboard: () -> Unit = {},
+    onVolumeAreaBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var clockText by remember { mutableStateOf("") }
@@ -291,6 +297,23 @@ fun DesktopTaskbar(
                     )
                 }
 
+                // Quick Clipboard History (Win + V)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(26.dp, 34.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(onClick = onOpenClipboard)
+                        .testTag("taskbar_clipboard_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentPaste,
+                        contentDescription = "Clipboard History",
+                        tint = CyanAccent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+
                 // Unified Quick Settings Pill (Wi-Fi + Sound + Battery)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -299,6 +322,9 @@ fun DesktopTaskbar(
                         .height(34.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .background(if (isControlCenterOpen) WinControlFill else Color.Transparent)
+                        .onGloballyPositioned { coords ->
+                            onVolumeAreaBoundsChanged(coords.boundsInRoot())
+                        }
                         .clickable(onClick = onToggleControlCenter)
                         .padding(horizontal = 6.dp)
                         .testTag("taskbar_control_center")

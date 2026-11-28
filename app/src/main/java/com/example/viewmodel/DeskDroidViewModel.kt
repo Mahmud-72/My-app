@@ -1,13 +1,22 @@
 package com.example.viewmodel
 
+import android.app.Activity
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Environment
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.DesktopPreferencesRepository
 import com.example.data.SystemRepository
+import com.example.model.AppLaunchResolution
 import com.example.model.BrowserBookmark
 import com.example.model.BrowserTab
+import com.example.model.CalendarEventItem
+import com.example.model.ClipboardEntry
+import com.example.model.ClockAlarmItem
 import com.example.model.DesktopAppType
 import com.example.model.DesktopIconSize
 import com.example.model.DesktopPreferencesState
@@ -16,6 +25,7 @@ import com.example.model.DesktopSortMode
 import com.example.model.DesktopWindow
 import com.example.model.FileItemNode
 import com.example.model.FileMimeCategory
+import com.example.model.GalleryMediaItem
 import com.example.model.InstalledAppInfo
 import com.example.model.OrientationPreference
 import com.example.model.PermissionStatusItem
@@ -27,8 +37,10 @@ import com.example.model.TerminalLine
 import com.example.model.TrackpadSide
 import com.example.model.WebAppShortcut
 import com.example.model.WindowSnapMode
+import com.example.system.InOsAppRouter
 import com.example.system.SystemLockController
 import com.example.system.VirtualMouseController
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -120,6 +132,14 @@ class DeskDroidViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isShuttingDown = MutableStateFlow(false)
     val isShuttingDown: StateFlow<Boolean> = _isShuttingDown.asStateFlow()
 
+    private val _isShutdownInProgress = MutableStateFlow(false)
+    val isShutdownInProgress: StateFlow<Boolean> = _isShutdownInProgress.asStateFlow()
+
+    private var pendingFreshBootAfterShutdown = false
+    private var hasStoppedDuringShutdown = false
+    private var shutdownJob: Job? = null
+    private var suppressAutoLockUntilMs: Long = 0L
+
     private val _isTrackpadVisible = MutableStateFlow(true)
     val isTrackpadVisible: StateFlow<Boolean> = _isTrackpadVisible.asStateFlow()
 
@@ -129,11 +149,31 @@ class DeskDroidViewModel(application: Application) : AndroidViewModel(applicatio
     private val _insideGuardNotice = MutableStateFlow<String?>(null)
     val insideGuardNotice: StateFlow<String?> = _insideGuardNotice.asStateFlow()
 
+    private val _pendingBlockedPackage = MutableStateFlow<String?>(null)
+    val pendingBlockedPackage: StateFlow<String?> = _pendingBlockedPackage.asStateFlow()
+
+    private val _volumeFraction = MutableStateFlow(systemRepo.getMediaVolumeFraction())
+    val volumeFraction: StateFlow<Float> = _volumeFraction.asStateFlow()
+
+    private val _isVolumeHudVisible = MutableStateFlow(false)
+    val isVolumeHudVisible: StateFlow<Boolean> = _isVolumeHudVisible.asStateFlow()
+
+    private val _brightnessFraction = MutableStateFlow(0.85f)
+    val brightnessFraction: StateFlow<Float> = _brightnessFraction.asStateFlow()
+
+    private var volumeHudJob: Job? = null
+
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
 
     private val _isLoadingApps = MutableStateFlow(true)
     val isLoadingApps: StateFlow<Boolean> = _isLoadingApps.asStateFlow()
+
+    private val _galleryMedia = MutableStateFlow<List<GalleryMediaItem>>(emptyList())
+    val galleryMedia: StateFlow<List<GalleryMediaItem>> = _galleryMedia.asStateFlow()
+
+    private val _isLoadingGallery = MutableStateFlow(false)
+    val isLoadingGallery: StateFlow<Boolean> = _isLoadingGallery.asStateFlow()
 
     private val _currentDirectory = MutableStateFlow(systemRepo.getPrimaryStorageRoot().absolutePath)
     val currentDirectory: StateFlow<String> = _currentDirectory.asStateFlow()
@@ -206,6 +246,7 @@ class DeskDroidViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         refreshSystemState()
         refreshInstalledApps()
+        refreshGalleryMedia()
         loadDirectory(_currentDirectory.value)
         refreshRecycleBin()
         startBootSequence()
@@ -294,6 +335,52 @@ class DeskDroidViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _telemetry.value = systemRepo.collectTelemetry(_windows.value.count { !it.isMinimized })
             _permissions.value = SystemLockController.buildPermissionList(getApplication())
+            _volumeFraction.value = systemRepo.getMediaVolumeFraction()
+        }
+    }
+
+    fun setVolumeFraction(fraction: Float, showHud: Boolean = true) {
+        _volumeFraction.value = systemRepo.setMediaVolumeFraction(fraction, showUi = false)
+        if (showHud) triggerVolumeHud()
+    }
+
+    fun adjustVolumeByStep(deltaSteps: Int) {
+        _volumeFraction.value = systemRepo.stepMediaVolume(deltaSteps, showUi = false)
+        triggerVolumeHud()
+    }
+
+    private fun triggerVolumeHud() {
+        volumeHudJob?.cancel()
+        _isVolumeHudVisible.value = true
+        volumeHudJob = viewModelScope.launch {
+            delay(1600L)
+            _isVolumeHudVisible.value = false
+        }
+    }
+
+    fun setBrightnessFraction(fraction: Float, activity: Activity?) {
+        val clamped = fraction.coerceIn(0.08f, 1f)
+        _brightnessFraction.value = clamped
+        if (activity != null) {
+            runCatching {
+                val attrs = activity.window.attributes
+                attrs.screenBrightness = clamped
+                activity.window.attributes = attrs
+            }
+            if (SystemLockController.canWriteSystemSettings(activity)) {
+                runCatching {
+                    Settings.System.putInt(
+                        activity.contentResolver,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                    )
+                    Settings.System.putInt(
+                        activity.contentResolver,
+                        Settings.System.SCREEN_BRIGHTNESS,
+                        (clamped * 255f).toInt().coerceIn(15, 255)
+                    )
+                }
+            }
         }
     }
 
@@ -302,6 +389,14 @@ class DeskDroidViewModel(application: Application) : AndroidViewModel(applicatio
             _isLoadingApps.value = true
             _installedApps.value = systemRepo.loadInstalledApps()
             _isLoadingApps.value = false
+        }
+    }
+
+    fun refreshGalleryMedia() {
+        viewModelScope.launch {
+            _isLoadingGallery.value = true
+            _galleryMedia.value = systemRepo.scanGalleryMedia()
+            _isLoadingGallery.value = false
         }
     }
 
@@ -509,94 +604,131 @@ class DeskDroidViewModel(application: Application) : AndroidViewModel(applicatio
         _isShutdownDialogOpen.value = false
     }
 
-    fun beginShutdownSequence(onComplete: () -> Unit) {
-        viewModelScope.launch {
+    fun beginShutdownSequence(onExecuteExit: suspend () -> Boolean) {
+        if (_isShutdownInProgress.value) return
+        shutdownJob?.cancel()
+        shutdownJob = viewModelScope.launch {
+            closeOverlays()
             _isShutdownDialogOpen.value = false
             _isShuttingDown.value = true
-            delay(750L)
-            onComplete()
+            _isShutdownInProgress.value = true
+            pendingFreshBootAfterShutdown = true
+            hasStoppedDuringShutdown = false
+
+            delay(420L)
+            val exitSucceeded = runCatching { onExecuteExit() }.getOrDefault(false)
+
+            // Safety watchdog so "Shutting down..." never hangs forever if OS cancels exit
+            delay(1200L)
+            _isShuttingDown.value = false
+            _isShutdownInProgress.value = false
+            if (!hasStoppedDuringShutdown) {
+                pendingFreshBootAfterShutdown = false
+                if (!exitSucceeded) {
+                    _insideGuardNotice.value =
+                        "Could not automatically exit Screen Pinning or Default Home. Disable Screen Pinning or switch Home launcher in Android Settings."
+                }
+                refreshSystemState()
+            }
+        }
+    }
+
+    fun onActivityStopped() {
+        if (pendingFreshBootAfterShutdown) {
+            hasStoppedDuringShutdown = true
+            _isShuttingDown.value = false
+            _isShutdownInProgress.value = false
+        }
+    }
+
+    fun onActivityForegrounded() {
+        if (pendingFreshBootAfterShutdown && (hasStoppedDuringShutdown || !_isShutdownInProgress.value)) {
+            shutdownJob?.cancel()
+            shutdownJob = null
+            _isShuttingDown.value = false
+            _isShutdownInProgress.value = false
+            _isShutdownDialogOpen.value = false
+            pendingFreshBootAfterShutdown = false
+            hasStoppedDuringShutdown = false
+            closeOverlays()
+            _windows.value = emptyList()
+            startBootSequence()
         }
     }
 
     fun dismissInsideGuardNotice() {
         _insideGuardNotice.value = null
+        _pendingBlockedPackage.value = null
     }
 
-    fun launchInstalledOrInsideApp(packageName: String): Boolean {
+    fun launchInstalledOrInsideApp(packageName: String, activity: Activity? = null): Boolean {
         closeOverlays()
         val appLabel = _installedApps.value.firstOrNull { it.packageName == packageName }?.label ?: packageName
-        val pkgLower = packageName.lowercase()
 
-        if (preferences.value.insideOnlyMode) {
-            when {
-                pkgLower.contains("chrome") || pkgLower.contains("browser") ||
-                    pkgLower.contains("firefox") || pkgLower.contains("opera") ||
-                    pkgLower.contains("edge") -> {
-                    openAppWindow(DesktopAppType.BROWSER)
-                    return true
+        when (val resolution = InOsAppRouter.resolve(packageName, appLabel)) {
+            is AppLaunchResolution.BuiltInWindow -> {
+                if (resolution.appType == DesktopAppType.GALLERY) {
+                    refreshGalleryMedia()
                 }
-                pkgLower.contains("youtube") -> {
-                    openWebAppInBrowser("YouTube", "https://www.youtube.com")
-                    return true
-                }
-                pkgLower.contains("whatsapp") -> {
-                    openWebAppInBrowser("WhatsApp Web", "https://web.whatsapp.com")
-                    return true
-                }
-                pkgLower.contains("facebook") -> {
-                    openWebAppInBrowser("Facebook", "https://www.facebook.com")
-                    return true
-                }
-                pkgLower.contains("instagram") -> {
-                    openWebAppInBrowser("Instagram", "https://www.instagram.com")
-                    return true
-                }
-                pkgLower.contains("gmail") || pkgLower.contains("email") -> {
-                    openWebAppInBrowser("Gmail", "https://mail.google.com")
-                    return true
-                }
-                pkgLower.contains("maps") -> {
-                    openWebAppInBrowser("Google Maps", "https://maps.google.com")
-                    return true
-                }
-                pkgLower.contains("camera") -> {
-                    openAppWindow(DesktopAppType.CAMERA)
-                    return true
-                }
-                pkgLower.contains("files") || pkgLower.contains("documentsui") -> {
-                    openAppWindow(DesktopAppType.FILE_EXPLORER)
-                    return true
-                }
-                pkgLower.contains("calculator") -> {
-                    openAppWindow(DesktopAppType.CALCULATOR)
-                    return true
-                }
-                pkgLower.contains("notes") || pkgLower.contains("keep") -> {
-                    openAppWindow(DesktopAppType.NOTEPAD)
-                    return true
-                }
-                pkgLower.contains("settings") -> {
-                    openAppWindow(DesktopAppType.SETTINGS)
-                    return true
-                }
-                else -> {
+                openAppWindow(resolution.appType)
+                return true
+            }
+            is AppLaunchResolution.InOsWebApp -> {
+                openWebAppInBrowser(resolution.title, resolution.url)
+                return true
+            }
+            is AppLaunchResolution.ExternalNativeApp -> {
+                if (preferences.value.insideOnlyMode) {
+                    _pendingBlockedPackage.value = packageName
                     _insideGuardNotice.value =
-                        "Inside-Only Lock is active: '$appLabel' is blocked from leaving DeskDroid OS. Use EdgeBrowser, Web Apps, or built-in Windows tools—or Shut Down PC to exit."
+                        "Inside-Only Lock is active: '$appLabel' requires releasing the desktop lock to open directly."
                     return false
                 }
+                launchExternalPhoneAppNow(packageName, appLabel, activity)
+                return true
             }
         }
-        return systemRepo.launchInstalledApp(packageName)
     }
 
-    fun openAppInfo(packageName: String) {
-        if (preferences.value.insideOnlyMode) {
-            val appLabel = _installedApps.value.firstOrNull { it.packageName == packageName }?.label ?: packageName
-            _insideGuardNotice.value =
-                "Package: $packageName ($appLabel)\nExternal System Settings navigation is locked while Inside-Only Mode is active."
-            return
+    fun forceOpenExternalPhoneApp(packageName: String, activity: Activity?) {
+        val appLabel = _installedApps.value.firstOrNull { it.packageName == packageName }?.label ?: packageName
+        dismissInsideGuardNotice()
+        launchExternalPhoneAppNow(packageName, appLabel, activity)
+    }
+
+    fun markExternalLaunchInFlight(durationMs: Long = 2200L) {
+        suppressAutoLockUntilMs = System.currentTimeMillis() + durationMs
+    }
+
+    fun shouldSuppressAutoLock(): Boolean {
+        return _isShuttingDown.value ||
+            _isShutdownInProgress.value ||
+            System.currentTimeMillis() < suppressAutoLockUntilMs
+    }
+
+    private fun launchExternalPhoneAppNow(packageName: String, appLabel: String, activity: Activity?) {
+        viewModelScope.launch {
+            markExternalLaunchInFlight()
+            if (activity != null && SystemLockController.isInLockTaskMode(activity)) {
+                SystemLockController.releaseLockTaskAndWait(activity)
+            }
+            val launched = systemRepo.launchInstalledApp(packageName)
+            if (!launched) {
+                _pendingBlockedPackage.value = null
+                _insideGuardNotice.value =
+                    "Unable to open '$appLabel' ($packageName) directly on this device."
+            }
         }
-        systemRepo.openAppDetails(packageName)
+    }
+
+    fun openAppInfo(packageName: String, activity: Activity? = null) {
+        viewModelScope.launch {
+            markExternalLaunchInFlight()
+            if (activity != null && SystemLockController.isInLockTaskMode(activity)) {
+                SystemLockController.releaseLockTaskAndWait(activity)
+            }
+            systemRepo.openAppDetails(packageName)
+        }
     }
 
     fun togglePinPackage(packageName: String) {
@@ -905,6 +1037,96 @@ class DeskDroidViewModel(application: Application) : AndroidViewModel(applicatio
     fun setPcUserName(name: String) = viewModelScope.launch { prefsRepo.setPcUserName(name) }
     fun setShutdownPin(pin: String) = viewModelScope.launch { prefsRepo.setShutdownPin(pin) }
 
+    // Clipboard History (Win + V)
+    fun recordClipboardText(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val current = preferences.value.clipboardEntries
+            val existing = current.firstOrNull { it.text == clean }
+            val updated = listOf(
+                ClipboardEntry(
+                    id = existing?.id ?: UUID.randomUUID().toString(),
+                    text = clean,
+                    timestamp = System.currentTimeMillis(),
+                    isPinned = existing?.isPinned ?: false
+                )
+            ) + current.filterNot { it.text == clean }
+            prefsRepo.saveClipboardEntries(updated)
+        }
+    }
+
+    fun copyToClipboardAndRecord(text: String) {
+        val cm = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        runCatching {
+            cm?.setPrimaryClip(ClipData.newPlainText("DeskDroid", text))
+        }
+        recordClipboardText(text)
+    }
+
+    fun syncSystemClipboard() {
+        val cm = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val clipText = runCatching {
+            cm.primaryClip?.getItemAt(0)?.coerceToText(getApplication())?.toString()
+        }.getOrNull()
+        if (!clipText.isNullOrBlank()) {
+            recordClipboardText(clipText)
+        }
+    }
+
+    fun toggleClipboardPin(id: String) = viewModelScope.launch {
+        val updated = preferences.value.clipboardEntries.map {
+            if (it.id == id) it.copy(isPinned = !it.isPinned) else it
+        }
+        prefsRepo.saveClipboardEntries(updated)
+    }
+
+    fun deleteClipboardEntry(id: String) = viewModelScope.launch {
+        prefsRepo.saveClipboardEntries(preferences.value.clipboardEntries.filterNot { it.id == id })
+    }
+
+    fun clearUnpinnedClipboard() = viewModelScope.launch {
+        prefsRepo.saveClipboardEntries(preferences.value.clipboardEntries.filter { it.isPinned })
+    }
+
+    // Clock Alarms
+    fun addClockAlarm(hour: Int, minute: Int, label: String) = viewModelScope.launch {
+        val updated = preferences.value.clockAlarms + ClockAlarmItem(
+            id = UUID.randomUUID().toString(),
+            hour = hour.coerceIn(0, 23),
+            minute = minute.coerceIn(0, 59),
+            label = label,
+            isEnabled = true
+        )
+        prefsRepo.saveClockAlarms(updated)
+    }
+
+    fun toggleClockAlarm(id: String) = viewModelScope.launch {
+        val updated = preferences.value.clockAlarms.map {
+            if (it.id == id) it.copy(isEnabled = !it.isEnabled) else it
+        }
+        prefsRepo.saveClockAlarms(updated)
+    }
+
+    fun deleteClockAlarm(id: String) = viewModelScope.launch {
+        prefsRepo.saveClockAlarms(preferences.value.clockAlarms.filterNot { it.id == id })
+    }
+
+    // Calendar Events
+    fun addCalendarEvent(dateKey: String, title: String, timeLabel: String) = viewModelScope.launch {
+        val updated = preferences.value.calendarEvents + CalendarEventItem(
+            id = UUID.randomUUID().toString(),
+            dateKey = dateKey,
+            title = title,
+            timeLabel = timeLabel
+        )
+        prefsRepo.saveCalendarEvents(updated)
+    }
+
+    fun deleteCalendarEvent(id: String) = viewModelScope.launch {
+        prefsRepo.saveCalendarEvents(preferences.value.calendarEvents.filterNot { it.id == id })
+    }
+
     // Command Prompt
     fun runTerminalCommand(rawCommand: String) {
         val cmd = rawCommand.trim()
@@ -995,6 +1217,13 @@ class DeskDroidViewModel(application: Application) : AndroidViewModel(applicatio
                     "paint" -> openAppWindow(DesktopAppType.PAINT)
                     "camera" -> openAppWindow(DesktopAppType.CAMERA)
                     "notes", "notepad" -> openAppWindow(DesktopAppType.NOTEPAD)
+                    "gallery", "photos", "media" -> {
+                        refreshGalleryMedia()
+                        openAppWindow(DesktopAppType.GALLERY)
+                    }
+                    "clock", "alarm", "timer" -> openAppWindow(DesktopAppType.CLOCK)
+                    "calendar" -> openAppWindow(DesktopAppType.CALENDAR)
+                    "clipboard", "clip" -> openAppWindow(DesktopAppType.CLIPBOARD)
                     "perms", "permissions" -> openAppWindow(DesktopAppType.PERMISSIONS_HUB)
                     "settings" -> openAppWindow(DesktopAppType.SETTINGS)
                     else -> output.add(TerminalLine("Unknown app '$arg'", isError = true))

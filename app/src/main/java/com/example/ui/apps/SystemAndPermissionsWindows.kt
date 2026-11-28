@@ -211,6 +211,7 @@ private fun SpecRow(label: String, value: String) {
 fun PermissionsHubWindow(
     permissions: List<PermissionStatusItem>,
     onGrantAllRuntime: () -> Unit,
+    onOpenPhoneAppPermissions: () -> Unit,
     onActionPermission: (PermissionStatusItem) -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -231,17 +232,25 @@ fun PermissionsHubWindow(
             Column(modifier = Modifier.weight(1f)) {
                 Text("System Permissions & Lock Control", style = MaterialTheme.typography.titleMedium, color = IceWhite)
                 Text(
-                    "Manage phone hardware permissions and Windows lock mode.",
+                    "Releases pinning lock automatically and opens real phone permissions & settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = CoolGray
                 )
             }
-            Win11FluentButton(
-                text = "Allow Runtime",
-                isPrimary = true,
-                onClick = onGrantAllRuntime,
-                testTag = "perms_grant_all_button"
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Win11FluentButton(
+                    text = "Phone Settings",
+                    isPrimary = false,
+                    onClick = onOpenPhoneAppPermissions,
+                    testTag = "perms_open_phone_settings_button"
+                )
+                Win11FluentButton(
+                    text = "Allow Runtime",
+                    isPrimary = true,
+                    onClick = onGrantAllRuntime,
+                    testTag = "perms_grant_all_button"
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -279,7 +288,7 @@ fun PermissionsHubWindow(
                     Win11FluentButton(
                         text = when {
                             item.actionType == PermissionActionType.DEVICE_OWNER_GUIDE -> "ADB Guide"
-                            item.isGranted -> "Active"
+                            item.isGranted -> "Settings"
                             else -> "Enable"
                         },
                         isPrimary = !item.isGranted && item.actionType != PermissionActionType.DEVICE_OWNER_GUIDE,
@@ -363,7 +372,8 @@ fun SettingsWindow(
     onInsideOnlyToggle: (Boolean) -> Unit,
     onMandatoryGateToggle: (Boolean) -> Unit,
     onSaveShutdownPin: (String) -> Unit,
-    onOpenPermissions: () -> Unit
+    onOpenPermissions: () -> Unit,
+    onOpenPhoneAppPermissions: () -> Unit
 ) {
     var selectedSection by remember { mutableStateOf(0) } // 0=System, 1=Bluetooth & mouse, 2=Personalization, 3=Privacy & security
     var pinDraft by remember(preferences.shutdownPin) { mutableStateOf(preferences.shutdownPin) }
@@ -471,6 +481,13 @@ fun SettingsWindow(
                         text = "Manage Permissions & Default Launcher",
                         isPrimary = false,
                         onClick = onOpenPermissions,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Win11FluentButton(
+                        text = "Open Phone App Permissions Settings",
+                        isPrimary = true,
+                        onClick = onOpenPhoneAppPermissions,
+                        testTag = "settings_open_android_perms_button",
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

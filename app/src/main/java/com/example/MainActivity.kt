@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -34,6 +35,8 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(preferences.strictLockOnStart) {
                 if (preferences.strictLockOnStart &&
+                    !viewModel.isShuttingDown.value &&
+                    !viewModel.isShutdownInProgress.value &&
                     (SystemLockController.isDeviceOwner(this@MainActivity) ||
                         SystemLockController.isDefaultHomeLauncher(this@MainActivity))
                 ) {
@@ -45,16 +48,23 @@ class MainActivity : ComponentActivity() {
             DeskDroidTheme {
                 DesktopShellScreen(
                     viewModel = viewModel,
-                    onRequestShutdownExit = { switchLauncher ->
-                        if (switchLauncher) {
-                            SystemLockController.stopLockTaskAndOpenHomePicker(this@MainActivity)
-                        } else {
-                            SystemLockController.stopStrictLockTaskAndShutdown(this@MainActivity)
-                        }
+                    onRequestShutdownExit = { mode ->
+                        SystemLockController.executeReliableShutdownExit(this@MainActivity, mode)
                     }
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        viewModel.onActivityForegrounded()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onActivityForegrounded()
     }
 
     override fun onResume() {
@@ -63,11 +73,16 @@ class MainActivity : ComponentActivity() {
         if (viewModel.preferences.value.strictLockOnStart &&
             SystemLockController.isDefaultHomeLauncher(this) &&
             !SystemLockController.isInLockTaskMode(this) &&
-            !viewModel.isShuttingDown.value
+            !viewModel.shouldSuppressAutoLock()
         ) {
             SystemLockController.startStrictLockTask(this)
         }
         viewModel.refreshSystemState()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.onActivityStopped()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

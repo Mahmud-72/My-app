@@ -317,6 +317,8 @@ fun DeskBrowserWindow(
                 AndroidView(
                     factory = { ctx ->
                         webViews[activeTab.id] ?: WebView(ctx).apply {
+                            isFocusable = true
+                            isFocusableInTouchMode = true
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.databaseEnabled = true
@@ -328,6 +330,18 @@ fun DeskBrowserWindow(
                             settings.loadWithOverviewMode = activeTab.isDesktopMode
                             if (activeTab.isDesktopMode) {
                                 settings.userAgentString = DESKTOP_USER_AGENT
+                            }
+                            addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                                val newH = bottom - top
+                                val oldH = oldBottom - oldTop
+                                if (oldH > newH && newH > 0) {
+                                    post {
+                                        evaluateJavascript(
+                                            "if (document.activeElement && document.activeElement.scrollIntoView) { document.activeElement.scrollIntoView({block:'center', behavior:'smooth'}); }",
+                                            null
+                                        )
+                                    }
+                                }
                             }
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(
@@ -378,6 +392,12 @@ fun DeskBrowserWindow(
                             }
                             loadUrl(normalizeBrowserUrl(activeTab.url))
                             webViews[activeTab.id] = this
+                        }
+                    },
+                    update = { webView ->
+                        val target = normalizeBrowserUrl(activeTab.url)
+                        if (webView.url == null && target.isNotBlank()) {
+                            webView.loadUrl(target)
                         }
                     },
                     modifier = Modifier.fillMaxSize()

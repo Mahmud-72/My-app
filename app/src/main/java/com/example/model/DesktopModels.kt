@@ -13,11 +13,75 @@ enum class DesktopAppType(val defaultTitle: String) {
     SYSTEM_MONITOR("System Info"),
     PERMISSIONS_HUB("Windows Security"),
     MEDIA_VIEWER("Media Player"),
+    GALLERY("Photos & Media"),
     CAMERA("Camera"),
     CALCULATOR("Calculator"),
+    CLOCK("Clock"),
+    CALENDAR("Calendar"),
+    CLIPBOARD("Clipboard"),
     TERMINAL("Windows Terminal"),
     SETTINGS("Settings")
 }
+
+sealed class AppLaunchResolution {
+    data class BuiltInWindow(val appType: DesktopAppType) : AppLaunchResolution()
+    data class InOsWebApp(val title: String, val url: String) : AppLaunchResolution()
+    data class ExternalNativeApp(val packageName: String) : AppLaunchResolution()
+}
+
+enum class MouseCursorShape {
+    ARROW,
+    HAND,
+    IBEAM,
+    RESIZE,
+    GRAB,
+    AUTOSCROLL
+}
+
+sealed class RightClickTarget {
+    data object DesktopWallpaper : RightClickTarget()
+    data class DesktopShortcutItem(
+        val id: String,
+        val label: String,
+        val appType: DesktopAppType? = null,
+        val packageName: String? = null
+    ) : RightClickTarget()
+    data class WindowFrame(
+        val windowId: String,
+        val appType: DesktopAppType,
+        val title: String
+    ) : RightClickTarget()
+}
+
+data class ClipboardEntry(
+    val id: String,
+    val text: String,
+    val timestamp: Long,
+    val isPinned: Boolean = false
+)
+
+data class ClockAlarmItem(
+    val id: String,
+    val hour: Int,
+    val minute: Int,
+    val label: String,
+    val isEnabled: Boolean = true
+)
+
+data class CalendarEventItem(
+    val id: String,
+    val dateKey: String,
+    val title: String,
+    val timeLabel: String
+)
+
+data class GalleryMediaItem(
+    val path: String,
+    val name: String,
+    val category: FileMimeCategory,
+    val sizeBytes: Long,
+    val lastModified: Long
+)
 
 enum class WindowSnapMode {
     FLOATING,
@@ -31,6 +95,12 @@ enum class DesktopSessionPhase {
     OOBE_SETUP,
     SIGN_IN,
     DESKTOP
+}
+
+enum class ShutdownExitMode {
+    SWITCH_HOME_SETTINGS,
+    QUICK_EXIT_TO_STOCK_HOME,
+    DIRECT_EXIT
 }
 
 enum class DesktopIconSize(val label: String, val iconDp: Int, val cellDp: Int) {
@@ -201,12 +271,15 @@ data class DesktopPreferencesState(
     val orientationPreference: OrientationPreference = OrientationPreference.LANDSCAPE,
     val wallpaperVariant: Int = 0,
     val strictLockOnStart: Boolean = true,
-    val insideOnlyMode: Boolean = true,
+    val insideOnlyMode: Boolean = false,
     val requireMandatoryLockGate: Boolean = true,
     val nightLightEnabled: Boolean = false,
     val iconSize: DesktopIconSize = DesktopIconSize.MEDIUM,
     val pcUserName: String = "Admin PC",
-    val shutdownPin: String = ""
+    val shutdownPin: String = "",
+    val clipboardEntries: List<ClipboardEntry> = emptyList(),
+    val clockAlarms: List<ClockAlarmItem> = emptyList(),
+    val calendarEvents: List<CalendarEventItem> = emptyList()
 )
 
 data class TerminalLine(

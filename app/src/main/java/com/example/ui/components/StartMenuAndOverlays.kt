@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
@@ -39,12 +41,14 @@ import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Wifi
@@ -54,6 +58,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -62,16 +67,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -85,6 +92,7 @@ import com.example.model.DesktopWindow
 import com.example.model.InstalledAppInfo
 import com.example.model.OrientationPreference
 import com.example.model.RecentActivityItem
+import com.example.model.ShutdownExitMode
 import com.example.model.SystemTelemetry
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoolGray
@@ -101,6 +109,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun StartMenuOverlay(
@@ -133,13 +142,15 @@ fun StartMenuOverlay(
             listOf(
                 DesktopAppType.FILE_EXPLORER,
                 DesktopAppType.BROWSER,
-                DesktopAppType.RECYCLE_BIN,
-                DesktopAppType.TASK_MANAGER,
-                DesktopAppType.PAINT,
+                DesktopAppType.GALLERY,
+                DesktopAppType.CLOCK,
+                DesktopAppType.CALENDAR,
+                DesktopAppType.CLIPBOARD,
                 DesktopAppType.NOTEPAD,
+                DesktopAppType.PAINT,
                 DesktopAppType.CAMERA,
-                DesktopAppType.TERMINAL,
                 DesktopAppType.CALCULATOR,
+                DesktopAppType.TERMINAL,
                 DesktopAppType.SETTINGS,
                 DesktopAppType.PERMISSIONS_HUB,
                 DesktopAppType.APP_DRAWER
@@ -486,6 +497,12 @@ fun ControlCenterOverlay(
     preferences: DesktopPreferencesState,
     telemetry: SystemTelemetry,
     isTrackpadVisible: Boolean,
+    volumeFraction: Float,
+    brightnessFraction: Float,
+    onVolumeChange: (Float) -> Unit,
+    onAdjustVolumeStep: (Int) -> Unit,
+    onBrightnessChange: (Float) -> Unit,
+    onVolumeZoneBoundsChanged: (Rect) -> Unit,
     onOrientationChange: (OrientationPreference) -> Unit,
     onToggleNightLight: () -> Unit,
     onToggleTrackpad: () -> Unit,
@@ -500,15 +517,12 @@ fun ControlCenterOverlay(
         exit = fadeOut() + slideOutVertically { it / 5 },
         modifier = modifier
     ) {
-        var fakeBrightness by remember { mutableFloatStateOf(0.85f) }
-        var fakeVolume by remember { mutableFloatStateOf(0.7f) }
-
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = GlassElevated,
             modifier = Modifier
                 .padding(10.dp)
-                .widthIn(max = 340.dp)
+                .widthIn(max = 350.dp)
                 .fillMaxWidth()
                 .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
                 .testTag("control_center_overlay")
@@ -573,23 +587,62 @@ fun ControlCenterOverlay(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Brightness6, contentDescription = null, tint = IceWhite, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Brightness6, contentDescription = "Brightness", tint = IceWhite, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Slider(
-                        value = fakeBrightness,
-                        onValueChange = { fakeBrightness = it },
+                        value = brightnessFraction,
+                        onValueChange = onBrightnessChange,
+                        valueRange = 0.08f..1f,
                         colors = SliderDefaults.colors(thumbColor = CyanAccent, activeTrackColor = CyanAccent),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).testTag("control_brightness_slider")
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${(brightnessFraction * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CoolGray,
+                        modifier = Modifier.width(34.dp)
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = IceWhite, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            onVolumeZoneBoundsChanged(coords.boundsInRoot())
+                        }
+                ) {
+                    Icon(
+                        imageVector = if (volumeFraction <= 0.01f) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                        contentDescription = "Sound",
+                        tint = CyanAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    IconButton(
+                        onClick = { onAdjustVolumeStep(-1) },
+                        modifier = Modifier.size(30.dp).testTag("control_volume_down")
+                    ) {
+                        Icon(Icons.Rounded.Remove, contentDescription = "Volume Down", tint = IceWhite, modifier = Modifier.size(15.dp))
+                    }
                     Slider(
-                        value = fakeVolume,
-                        onValueChange = { fakeVolume = it },
+                        value = volumeFraction,
+                        onValueChange = onVolumeChange,
+                        valueRange = 0f..1f,
                         colors = SliderDefaults.colors(thumbColor = CyanAccent, activeTrackColor = CyanAccent),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).testTag("control_volume_slider")
+                    )
+                    IconButton(
+                        onClick = { onAdjustVolumeStep(1) },
+                        modifier = Modifier.size(30.dp).testTag("control_volume_up")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Volume Up", tint = IceWhite, modifier = Modifier.size(15.dp))
+                    }
+                    Text(
+                        text = "${(volumeFraction * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = IceWhite,
+                        modifier = Modifier.width(34.dp)
                     )
                 }
 
@@ -608,6 +661,72 @@ fun ControlCenterOverlay(
                     IconButton(onClick = onOpenSettings, modifier = Modifier.size(30.dp)) {
                         Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = IceWhite, modifier = Modifier.size(17.dp))
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun VolumeOsdOverlay(
+    visible: Boolean,
+    volumeFraction: Float,
+    isWheelVolumeMode: Boolean,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = GlassElevated,
+            modifier = Modifier
+                .padding(top = 18.dp)
+                .width(236.dp)
+                .border(1.dp, CyanAccent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                .testTag("volume_osd_hud")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = if (volumeFraction <= 0.01f) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                    contentDescription = "Volume level",
+                    tint = CyanAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (isWheelVolumeMode) "Mouse Wheel Sound" else "Volume",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CoolGray
+                        )
+                        Text(
+                            text = "${(volumeFraction * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = IceWhite
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(5.dp))
+                    LinearProgressIndicator(
+                        progress = { volumeFraction.coerceIn(0f, 1f) },
+                        color = CyanAccent,
+                        trackColor = Color(0xFF1A1A1A),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(CircleShape)
+                    )
                 }
             }
         }
@@ -648,6 +767,7 @@ private fun QuickTileButton(
 fun CalendarFlyoutOverlay(
     visible: Boolean,
     telemetry: SystemTelemetry,
+    onOpenCalendarApp: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(
@@ -674,7 +794,23 @@ fun CalendarFlyoutOverlay(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(14.dp)
             ) {
-                Text(fullDate, style = MaterialTheme.typography.titleSmall, color = IceWhite)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(fullDate, style = MaterialTheme.typography.titleSmall, color = IceWhite)
+                    Text(
+                        text = "Open App",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyanAccent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(WinControlFill)
+                            .clickable(onClick = onOpenCalendarApp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
                 HorizontalDivider(color = GlassBorder)
                 Text(monthTitle, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = CyanAccent)
 
@@ -817,9 +953,9 @@ fun ShutdownDialogAndOverlay(
     isDefaultLauncher: Boolean,
     requiredPin: String,
     onDismiss: () -> Unit,
-    onConfirmShutdown: (switchLauncher: Boolean) -> Unit
+    onConfirmShutdown: (ShutdownExitMode) -> Unit
 ) {
-    if (isDialogOpen) {
+    if (isDialogOpen && !isShuttingDown) {
         var enteredPin by remember { mutableStateOf("") }
         var pinError by remember { mutableStateOf(false) }
 
@@ -828,7 +964,7 @@ fun ShutdownDialogAndOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xB3080808))
-                .clickable(enabled = true) {}
+                .clickable(onClick = onDismiss)
                 .testTag("shutdown_dialog")
         ) {
             Surface(
@@ -836,9 +972,10 @@ fun ShutdownDialogAndOverlay(
                 color = GlassElevated,
                 modifier = Modifier
                     .padding(24.dp)
-                    .widthIn(max = 400.dp)
+                    .widthIn(max = 410.dp)
                     .fillMaxWidth()
                     .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
+                    .clickable(enabled = true) {}
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -846,7 +983,7 @@ fun ShutdownDialogAndOverlay(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PowerSettingsNew,
-                        contentDescription = null,
+                        contentDescription = "Shut down icon",
                         tint = ShutdownRed,
                         modifier = Modifier.size(34.dp)
                     )
@@ -855,9 +992,9 @@ fun ShutdownDialogAndOverlay(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = if (isDefaultLauncher) {
-                            "Releases Screen Pinning lock and switches back to your standard Android Home Launcher."
+                            "DeskDroid OS is set as your Default Home Launcher. Open Default Apps to pick your phone Home launcher or exit straight to Stock Home."
                         } else {
-                            "Releases desktop lock and exits DeskDroid OS."
+                            "Releases screen lock, closes desktop windows, and exits DeskDroid OS."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = CoolGray,
@@ -876,7 +1013,12 @@ fun ShutdownDialogAndOverlay(
                             visualTransformation = PasswordVisualTransformation(),
                             label = { Text("Shutdown PIN") },
                             isError = pinError,
-                            modifier = Modifier.fillMaxWidth().testTag("shutdown_pin_input")
+                            supportingText = if (pinError) {
+                                { Text("Incorrect Shutdown PIN", color = ShutdownRed) }
+                            } else null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("shutdown_pin_input")
                         )
                     }
 
@@ -887,44 +1029,81 @@ fun ShutdownDialogAndOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(36.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(ShutdownRed)
                                 .clickable {
-                                    if (requiredPin.isEmpty() || enteredPin == requiredPin) onConfirmShutdown(true)
-                                    else pinError = true
+                                    if (requiredPin.isEmpty() || enteredPin == requiredPin) {
+                                        onConfirmShutdown(ShutdownExitMode.SWITCH_HOME_SETTINGS)
+                                    } else {
+                                        pinError = true
+                                    }
                                 }
+                                .padding(horizontal = 12.dp)
                                 .testTag("shutdown_switch_home_button")
                         ) {
-                            Text("Shut Down & Switch Home", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = IceWhite)
+                            Text(
+                                "Switch Home & Shut Down",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = IceWhite
+                            )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Win11FluentButton(
-                            text = "Cancel",
-                            isPrimary = false,
-                            onClick = onDismiss,
-                            testTag = "shutdown_cancel_button",
-                            modifier = Modifier.weight(1f)
-                        )
                         Row(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(34.dp)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(WinControlFill)
+                                .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
+                                .clickable(onClick = onDismiss)
+                                .testTag("shutdown_cancel_button")
+                        ) {
+                            Text(
+                                "Cancel",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = IceWhite
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(if (isDefaultLauncher) WinControlFill else ShutdownRed)
                                 .border(1.dp, GlassBorder, RoundedCornerShape(4.dp))
                                 .clickable {
-                                    if (requiredPin.isEmpty() || enteredPin == requiredPin) onConfirmShutdown(false)
-                                    else pinError = true
+                                    if (requiredPin.isEmpty() || enteredPin == requiredPin) {
+                                        val mode = if (isDefaultLauncher) {
+                                            ShutdownExitMode.QUICK_EXIT_TO_STOCK_HOME
+                                        } else {
+                                            ShutdownExitMode.DIRECT_EXIT
+                                        }
+                                        onConfirmShutdown(mode)
+                                    } else {
+                                        pinError = true
+                                    }
                                 }
+                                .padding(horizontal = 8.dp)
                                 .testTag("shutdown_confirm_button")
                         ) {
-                            Text("Shut Down", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = IceWhite)
+                            Text(
+                                text = if (isDefaultLauncher) "Quick Exit Home" else "Shut Down",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = IceWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -938,6 +1117,7 @@ fun ShutdownDialogAndOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .background(ObsidianDeep)
+                .clickable(enabled = true) {}
                 .testTag("shutting_down_screen")
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -952,6 +1132,8 @@ fun ShutdownDialogAndOverlay(
 @Composable
 fun InsideGuardNoticeDialog(
     message: String?,
+    canOpenExternalApp: Boolean = false,
+    onOpenExternalApp: () -> Unit = {},
     onOpenBrowser: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -968,27 +1150,37 @@ fun InsideGuardNoticeDialog(
             color = GlassElevated,
             modifier = Modifier
                 .padding(24.dp)
-                .widthIn(max = 380.dp)
+                .widthIn(max = 390.dp)
                 .fillMaxWidth()
                 .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
+                .clickable(enabled = true) {}
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Lock, contentDescription = null, tint = CyanAccent)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Windows Inside-Only Guard", style = MaterialTheme.typography.titleMedium, color = IceWhite)
+                    Text("DeskDroid System Notice", style = MaterialTheme.typography.titleMedium, color = IceWhite)
                 }
                 Text(message, style = MaterialTheme.typography.bodySmall, color = CoolGray)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Win11FluentButton(
-                        text = "Open Edge",
-                        isPrimary = false,
-                        onClick = onOpenBrowser,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (canOpenExternalApp) {
+                        Win11FluentButton(
+                            text = "Open App",
+                            isPrimary = true,
+                            onClick = onOpenExternalApp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Win11FluentButton(
+                            text = "Open Edge",
+                            isPrimary = false,
+                            onClick = onOpenBrowser,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Win11FluentButton(
                         text = "OK",
-                        isPrimary = true,
+                        isPrimary = !canOpenExternalApp,
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f)
                     )

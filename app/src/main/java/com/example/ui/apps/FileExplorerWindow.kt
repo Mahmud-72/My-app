@@ -73,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -146,6 +147,22 @@ fun FileExplorerWindow(
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var showNewFileDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<FileItemNode?>(null) }
+    var selectedItemPath by remember { mutableStateOf<String?>(null) }
+    var lastTapPath by remember { mutableStateOf<String?>(null) }
+    var lastTapMs by remember { mutableLongStateOf(0L) }
+
+    fun handleItemClick(item: FileItemNode) {
+        val now = System.currentTimeMillis()
+        if (lastTapPath == item.path && (now - lastTapMs) <= 460L) {
+            lastTapMs = 0L
+            selectedItemPath = item.path
+            onOpenItem(item)
+        } else {
+            selectedItemPath = item.path
+            lastTapPath = item.path
+            lastTapMs = now
+        }
+    }
 
     val sidebarItems = remember {
         listOf(
@@ -449,12 +466,18 @@ fun FileExplorerWindow(
                     ) {
                         items(filteredFiles, key = { it.path }) { item ->
                             val (icon, tint) = iconAndColorForFile(item)
+                            val isSelected = selectedItemPath == item.path
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color.White.copy(alpha = 0.04f))
-                                    .clickable { onOpenItem(item) }
+                                    .background(if (isSelected) WinBlue.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.04f))
+                                    .border(
+                                        width = if (isSelected) 1.dp else 0.dp,
+                                        color = if (isSelected) CyanAccent.copy(alpha = 0.72f) else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { handleItemClick(item) }
                                     .padding(10.dp)
                             ) {
                                 Icon(icon, contentDescription = item.name, tint = tint, modifier = Modifier.size(32.dp))
@@ -494,14 +517,20 @@ fun FileExplorerWindow(
                             items(filteredFiles, key = { it.path }) { item ->
                                 var menuExpanded by remember { mutableStateOf(false) }
                                 val (icon, tint) = iconAndColorForFile(item)
+                                val isSelected = selectedItemPath == item.path
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(Color.White.copy(alpha = 0.03f))
-                                        .clickable { onOpenItem(item) }
+                                        .background(if (isSelected) WinBlue.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.03f))
+                                        .border(
+                                            width = if (isSelected) 1.dp else 0.dp,
+                                            color = if (isSelected) CyanAccent.copy(alpha = 0.72f) else Color.Transparent,
+                                            shape = RoundedCornerShape(6.dp)
+                                        )
+                                        .clickable { handleItemClick(item) }
                                         .padding(horizontal = 8.dp, vertical = 6.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
